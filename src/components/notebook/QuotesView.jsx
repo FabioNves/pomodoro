@@ -467,45 +467,76 @@ export default function QuotesView({ onCountChange }) {
   return (
     <div className="flex-1 min-h-0 flex flex-col">
       {/* Header */}
-      <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-edge flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-fg leading-tight truncate">
-              {selected ? selected.name : "Quotes"}
-            </h2>
-            <p className="text-[11px] text-fg-subtle">
-              {quotes.length} quote{quotes.length === 1 ? "" : "s"} · {authors.length} author
-              {authors.length === 1 ? "" : "s"} · {live.length} in the slot machine
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <label className="relative">
-              <IconSearch className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-subtle pointer-events-none" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search quotes…"
-                aria-label="Search quotes"
-                className="w-40 sm:w-52 pl-8 pr-2 py-1.5 rounded-lg bg-surface-2 border border-edge text-sm text-fg outline-none placeholder:text-fg-subtle focus:border-focus [&::-webkit-search-cancel-button]:appearance-none"
-              />
-            </label>
-            <Locked feature="ai_quotes">
-              <ActionButton size="sm" Icon={IconSparkle} onClick={() => setFinder({ author: selected?.name || "" })}>
-                Find with AI
-              </ActionButton>
-            </Locked>
-            <ActionButton size="sm" tone="primary" Icon={IconPlus} onClick={() => setEditing({})}>
-              Add quote
+      <div className="px-4 sm:px-5 pt-3 pb-2.5 border-b border-edge flex flex-col gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <h2
+            className="flex-1 min-w-0 flex items-baseline gap-1.5 text-base font-semibold text-fg"
+            title={`${quotes.length} quote${quotes.length === 1 ? "" : "s"} · ${authors.length} author${authors.length === 1 ? "" : "s"} · ${live.length} in the slot machine`}
+          >
+            <span className="truncate">{selected ? selected.name : "Quotes"}</span>
+            <span className="shrink-0 text-xs font-normal tabular-nums text-fg-subtle">{selected ? selected.count : quotes.length}</span>
+          </h2>
+          <label className="relative min-w-0">
+            <IconSearch className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-subtle pointer-events-none" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search…"
+              aria-label="Search quotes"
+              className="w-24 sm:w-48 pl-7 pr-2 py-1.5 rounded-lg bg-surface-2 border border-edge text-sm text-fg outline-none placeholder:text-fg-subtle focus:border-focus [&::-webkit-search-cancel-button]:appearance-none"
+            />
+          </label>
+          <Locked feature="ai_quotes">
+            <ActionButton size="sm" Icon={IconSparkle} onClick={() => setFinder({ author: selected?.name || "" })} title="Find with AI">
+              <span className="hidden sm:inline">Find with AI</span>
             </ActionButton>
-          </div>
+          </Locked>
+          <ActionButton size="sm" tone="primary" Icon={IconPlus} onClick={() => setEditing({})}>
+            Add
+          </ActionButton>
         </div>
+        {authors.length ? (
+          <div className="lg:hidden flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] -mx-0.5 px-0.5" role="group" aria-label="Authors">
+            <button
+              type="button"
+              onClick={() => setSelectedAuthor(null)}
+              aria-pressed={!selectedAuthor}
+              className={`shrink-0 px-2.5 py-1 rounded-full border text-xs font-medium ${!selectedAuthor ? "bg-primary-soft border-primary/40 text-primary" : "bg-surface-2 border-edge text-fg-muted"}`}
+            >
+              All
+            </button>
+            {authors.map((a) => {
+              const on = selectedAuthor === a.key;
+              return (
+                <span key={a.key} className={`shrink-0 inline-flex items-center rounded-full border text-xs font-medium ${on ? "bg-primary-soft border-primary/40 text-primary" : "bg-surface-2 border-edge text-fg-muted"} ${a.active ? "" : "opacity-60"}`}>
+                  <button type="button" onClick={() => setSelectedAuthor(on ? null : a.key)} aria-pressed={on} className={`max-w-[10rem] truncate py-1 ${on ? "pl-2.5 pr-1" : "px-2.5"}`}>
+                    {a.name}
+                  </button>
+                  {on ? (
+                    <PopoverMenu
+                      label={`Options for ${a.name}`}
+                      className="mr-0.5 !p-0.5"
+                      items={[
+                        { label: a.active ? "Pause in the slot machine" : "Use in the slot machine", Icon: a.active ? IconPause : IconPlay, onClick: () => toggleAuthor(a, !a.active) },
+                        { label: "Rename author", Icon: IconEdit, onClick: () => { const name = window.prompt("Author name", a.name); if (name && name.trim() && name.trim() !== a.name) renameAuthor(a, name.trim()); } },
+                        { label: "Find more with AI", Icon: IconSparkle, onClick: () => setFinder({ author: a.name }) },
+                        { divider: true },
+                        { label: "Delete author and quotes", Icon: IconTrash, danger: true, onClick: () => deleteAuthor(a) },
+                      ]}
+                    />
+                  ) : null}
+                </span>
+              );
+            })}
+          </div>
+        ) : null}
       </div>
 
       {/* Body */}
       <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
         {/* Authors */}
-        <aside className="lg:w-60 xl:w-64 shrink-0 border-b lg:border-b-0 lg:border-r border-edge flex flex-col min-h-0 max-h-48 lg:max-h-none">
+        <aside className="hidden lg:flex lg:w-60 xl:w-64 shrink-0 lg:border-r border-edge flex-col min-h-0">
           <div className="px-3 pt-3 pb-1.5 flex items-center justify-between gap-2">
             <span className="text-[11px] font-semibold uppercase tracking-[0.12em] text-fg-subtle">Authors</span>
             <span className="text-[10px] text-fg-subtle">{activeKeys.size} on</span>

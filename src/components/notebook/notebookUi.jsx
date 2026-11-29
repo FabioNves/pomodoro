@@ -47,6 +47,7 @@ const icon = (path, extra = null) =>
 export const IconNotebook = icon("M6 3h11a2 2 0 012 2v14a2 2 0 01-2 2H6a1 1 0 01-1-1V4a1 1 0 011-1zM4 7h2M4 11h2M4 15h2M10 8h5M10 12h4");
 export const IconFolder = icon("M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V7z");
 export const IconFolderOpen = icon("M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v1H6.5a2 2 0 00-1.9 1.4L3 17V7zm0 10l1.9-6.1A1 1 0 015.9 10H21l-2.2 7.3a1 1 0 01-1 .7H4a1 1 0 01-1-1z");
+export const IconFilter = icon("M4 6h16M7 12h10M10 18h4");
 export const IconFolderPlus = icon("M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V7zM12 10v6M9 13h6");
 export const IconNote = icon("M7 3h7l5 5v13a1 1 0 01-1 1H7a1 1 0 01-1-1V4a1 1 0 011-1zM14 3v5h5M9 13h6M9 17h6");
 export const IconNotePlus = icon("M7 3h7l5 5v13a1 1 0 01-1 1H7a1 1 0 01-1-1V4a1 1 0 011-1zM14 3v5h5M12 11v6M9 14h6");

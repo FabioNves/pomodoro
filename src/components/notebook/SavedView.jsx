@@ -26,7 +26,9 @@ import {
   Field,
   IconAlert,
   IconBookmark,
+  IconCheck,
   IconEdit,
+  IconFilter,
   IconExternal,
   IconLink,
   IconList,
@@ -39,12 +41,13 @@ import {
   IconX,
   Modal,
   PopoverMenu,
-  Segmented,
   Spinner,
   inputClass,
 } from "@/components/notebook/notebookUi";
 
 const PAGE = 48;
+/** Everything, grouped by playlist: how many of each show before "See all". */
+const SECTION_MAX = 10;
 const SOURCES = [
   { value: "all", label: "All" },
   { value: "post", label: "Shared" },
@@ -119,7 +122,9 @@ export default function SavedView({ onCountChange }) {
   const [importDraft, setImportDraft] = useState(null);
   const [importing, setImporting] = useState(null);
   const [helpOpen, setHelpOpen] = useState(false);
-  const [naming, setNaming] = useState(null); // { playlist? } rename / new
+  const [naming, setNaming] = useState(null); // { playlist? } rename / new; { forSelection } new for the picked items
+  const [selecting, setSelecting] = useState(false);
+  const [picked, setPicked] = useState(() => new Set());
   const fileRef = useRef(null);
   const exportRef = useRef(null);
   const mounted = useRef(true);
@@ -289,7 +294,8 @@ export default function SavedView({ onCountChange }) {
       } else {
         const { playlist: p } = await notebookApi("/api/notebook/playlists", { method: "POST", body: { name } });
         setPlaylists((prev) => [...prev.filter((x) => x.id !== p.id), p]);
-        setPlaylist(p.id);
+        if (naming?.forSelection) await changePicked({ add: [p.id] }, p.name);
+        else setPlaylist(p.id);
       }
       setNaming(null);
       return true;
@@ -309,6 +315,42 @@ export default function SavedView({ onCountChange }) {
       setPlaylist("all");
     } catch (e) {
       toast.error(e.message || "Could not delete the playlist.");
+    }
+  };
+
+  /* ── selection ────────────────────────────────────── */
+  const togglePick = (key) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  const stopSelecting = () => {
+    setSelecting(false);
+    setPicked(new Set());
+  };
+  /** Adds the picked posts and bookmarks to playlists, or takes them out ({ add } / { remove }). */
+  const changePicked = async ({ add = [], remove = [] }, name) => {
+    const keys = [...picked];
+    const postIds = keys.filter((k) => k.startsWith("p:")).map((k) => k.slice(2));
+    const bookmarkIds = keys.filter((k) => k.startsWith("b:")).map((k) => k.slice(2));
+    if (!keys.length) return;
+    try {
+      await notebookApi("/api/notebook/playlists/members", { method: "POST", body: { posts: postIds, bookmarks: bookmarkIds, add, remove } });
+      const apply = (ids) => (list) =>
+        list.map((x) =>
+          ids.includes(x.id)
+            ? { ...x, playlists: [...new Set([...(x.playlists || []).filter((id) => !remove.includes(id)), ...add])] }
+            : x,
+        );
+      setPosts(apply(postIds));
+      setBookmarks(apply(bookmarkIds));
+      reloadPlaylists();
+      toast.success(`${keys.length} ${add.length ? "added to" : "removed from"} “${name}”.`);
+      stopSelecting();
+    } catch (e) {
+      toast.error(e.message || "Could not update the playlist.");
     }
   };
 
@@ -393,6 +435,46 @@ export default function SavedView({ onCountChange }) {
     { label: "Remove", Icon: IconTrash, danger: true, onClick: () => removeBookmark(b) },
   ];
   const current = playlists.find((p) => p.id === playlist);
+  const gridClass = "grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5";
+  // Everything: a thin line and the playlist's name above each playlist's posts; an item in several shows in each.
+  const grouped = playlist === "all" && playlists.length > 0;
+  const groups = grouped
+    ? [
+        ...playlists.map((p) => ({ id: p.id, name: p.name, items: items.filter((it) => (it.data.playlists || []).includes(p.id)) })),
+        { id: "none", name: "Not in a playlist", items: items.filter((it) => !(it.data.playlists || []).length) },
+      ].filter((g) => g.items.length)
+    : [];
+  const tile = (it, group = "") => {
+    const node =
+      it.type === "post" ? (
+        <PostTile post={it.data} ctx={postCtx} layout="grid" />
+      ) : (
+        <BookmarkCard bookmark={it.data} selecting={false} selected={false} onActivate={() => setViewingKey(it.key)} menu={bookmarkMenu(it.data)} />
+      );
+    if (!selecting) return <React.Fragment key={`${group}${it.key}`}>{node}</React.Fragment>;
+    const on = picked.has(it.key);
+    return (
+      <div
+        key={`${group}${it.key}`}
+        role="checkbox"
+        aria-checked={on}
+        tabIndex={0}
+        onClick={() => togglePick(it.key)}
+        onKeyDown={(e) => {
+          if (e.key === " " || e.key === "Enter") {
+            e.preventDefault();
+            togglePick(it.key);
+          }
+        }}
+        className={`relative rounded-2xl cursor-pointer ${on ? "ring-2 ring-primary ring-offset-2 ring-offset-surface" : ""}`}
+      >
+        <div className="pointer-events-none">{node}</div>
+        <span className={`absolute top-2 left-2 z-10 w-6 h-6 rounded-md border-2 grid place-items-center ${on ? "bg-primary border-primary text-primary-fg" : "bg-surface/90 border-fg-subtle"}`}>
+          {on ? <IconCheck className="w-4 h-4" /> : null}
+        </span>
+      </div>
+    );
+  };
   const total = posts.length + bookmarks.length;
   const viewing = viewingItem ? (viewingItem.type === "post" ? viewingItem.data : asPost(viewingItem.data)) : null;
 
@@ -410,61 +492,66 @@ export default function SavedView({ onCountChange }) {
         else addFiles(files);
       }}
     >
-      <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-edge flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="min-w-0">
-            <h2 className="text-lg font-semibold text-fg leading-tight">Saved</h2>
-            <p className="text-[11px] text-fg-subtle">
-              {posts.length} shared · {bookmarks.length} Instagram saves
+      <div className="px-4 sm:px-5 pt-3 pb-2.5 border-b border-edge flex flex-col gap-2">
+        <div className="flex items-center gap-1.5 min-w-0">
+          <h2 className="flex-1 min-w-0 flex items-baseline gap-1.5 text-base font-semibold text-fg" title={`${posts.length} shared · ${bookmarks.length} Instagram saves`}>
+            <span className="truncate">Saved</span>
+            <span className="shrink-0 text-xs font-normal tabular-nums text-fg-subtle">
+              {total}
               {uploading ? ` · uploading ${uploading}…` : ""}
               {importing ? ` · importing ${importing.done}/${importing.total || "…"}` : ""}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <label className="relative">
-              <IconSearch className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-subtle pointer-events-none" />
-              <input
-                type="search"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search…"
-                aria-label="Search saved"
-                className="w-32 sm:w-44 pl-8 pr-2 py-1.5 rounded-lg bg-surface-2 border border-edge text-sm text-fg outline-none placeholder:text-fg-subtle focus:border-focus [&::-webkit-search-cancel-button]:appearance-none"
-              />
-            </label>
-            <ActionButton size="sm" Icon={IconLink} onClick={() => setEditing({ draft: {} })}>
-              Link
-            </ActionButton>
-            <ActionButton size="sm" tone="primary" Icon={IconUpload} onClick={() => fileRef.current?.click()}>
-              Files
-            </ActionButton>
-            <PopoverMenu
-              label="More ways to add"
-              items={[
-                { label: "Import Instagram saves", Icon: IconBookmark, onClick: () => exportRef.current?.click() },
-                { label: "How to get the Instagram file", Icon: IconAlert, onClick: () => setHelpOpen(true) },
-              ]}
+            </span>
+          </h2>
+          <label className="relative min-w-0">
+            <IconSearch className="absolute left-2 top-1/2 -translate-y-1/2 w-4 h-4 text-fg-subtle pointer-events-none" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search…"
+              aria-label="Search saved"
+              className="w-24 sm:w-44 pl-7 pr-2 py-1.5 rounded-lg bg-surface-2 border border-edge text-sm text-fg outline-none placeholder:text-fg-subtle focus:border-focus [&::-webkit-search-cancel-button]:appearance-none"
             />
-          </div>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <Segmented label="Source" value={source} onChange={setSource} options={SOURCES} />
-          {platformsPresent.length > 1 && source !== "bookmark" ? (
-            <div className="flex flex-wrap items-center gap-1.5">
-              {platformsPresent.map((p) => (
-                <button key={p.key} type="button" onClick={() => setPlatform(platform === p.key ? "all" : p.key)} className={chip(platform === p.key)} aria-pressed={platform === p.key}>
-                  {p.label}
-                  <span className="text-[10px] tabular-nums text-fg-subtle">{p.count}</span>
-                </button>
-              ))}
-            </div>
-          ) : null}
+          </label>
+          <PopoverMenu
+            label="Filter"
+            trigger={<span className="relative inline-flex"><IconFilter className="w-4 h-4" />{source !== "all" || platform !== "all" ? <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-primary" /> : null}</span>}
+            className={`p-1.5 rounded-lg transition-colors ${source !== "all" || platform !== "all" ? "text-primary bg-primary-soft" : "text-fg-muted hover:text-fg hover:bg-surface-hover"}`}
+            items={[
+              ...SOURCES.map((o) => ({ label: `${source === o.value ? "✓ " : ""}${o.label}`, onClick: () => setSource(o.value) })),
+              platformsPresent.length > 1 && source !== "bookmark" ? { divider: true } : null,
+              ...(platformsPresent.length > 1 && source !== "bookmark"
+                ? [{ label: `${platform === "all" ? "✓ " : ""}Every platform`, onClick: () => setPlatform("all") },
+                   ...platformsPresent.map((p) => ({ label: `${platform === p.key ? "✓ " : ""}${p.label} (${p.count})`, onClick: () => setPlatform(p.key) }))]
+                : []),
+            ]}
+          />
+          <button
+            type="button"
+            onClick={() => (selecting ? stopSelecting() : setSelecting(true))}
+            aria-pressed={selecting}
+            title="Select posts to add to a playlist"
+            className={`shrink-0 inline-flex items-center gap-1 px-2 py-1.5 rounded-lg text-xs font-semibold transition-colors ${selecting ? "bg-primary-soft text-primary" : "text-fg-muted hover:text-fg hover:bg-surface-hover"}`}
+          >
+            <IconCheck className="w-4 h-4" />
+            <span className="hidden sm:inline">{selecting ? "Done" : "Select"}</span>
+          </button>
+          <PopoverMenu
+            label="Add"
+            trigger={<span className="inline-flex items-center gap-1"><IconPlus className="w-4 h-4" />Add</span>}
+            className="shrink-0 inline-flex items-center px-2.5 py-1.5 rounded-lg bg-primary text-primary-fg text-xs font-semibold hover:opacity-90 transition-opacity"
+            items={[
+              { label: "Files (images, videos)", Icon: IconUpload, onClick: () => fileRef.current?.click() },
+              { label: "Link", Icon: IconLink, onClick: () => setEditing({ draft: {} }) },
+              { divider: true },
+              { label: "Import Instagram saves", Icon: IconBookmark, onClick: () => exportRef.current?.click() },
+              { label: "How to get the Instagram file", Icon: IconAlert, onClick: () => setHelpOpen(true) },
+            ]}
+          />
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] -mx-1 px-1" role="group" aria-label="Playlists">
-          <IconList className="w-4 h-4 shrink-0 text-fg-subtle" />
-          <button type="button" onClick={() => setPlaylist("all")} className={chip(playlist === "all")} aria-pressed={playlist === "all"}>
+          <button type="button" onClick={() => setPlaylist("all")} className={`${chip(playlist === "all")} shrink-0`} aria-pressed={playlist === "all"}>
             Everything
           </button>
           {playlists.map((p) => (
@@ -489,24 +576,61 @@ export default function SavedView({ onCountChange }) {
         </div>
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 [scrollbar-width:thin]">
+      {selecting ? (
+        <div className="px-4 sm:px-5 py-2 border-b border-edge bg-primary-soft/60 flex items-center gap-2 text-sm" role="region" aria-label="Selection">
+          <span className="flex-1 min-w-0 truncate text-fg">
+            {picked.size ? <><b className="text-primary">{picked.size}</b> selected</> : "Tap posts to select them"}
+          </span>
+          <PopoverMenu
+            label="Add to playlist"
+            trigger={<span className="inline-flex items-center gap-1"><IconPlus className="w-4 h-4" />Add to playlist</span>}
+            className={`shrink-0 inline-flex items-center px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-opacity ${picked.size ? "bg-primary text-primary-fg hover:opacity-90" : "bg-surface-2 text-fg-subtle pointer-events-none"}`}
+            items={[
+              ...playlists.map((p) => ({ label: p.name, Icon: IconList, onClick: () => changePicked({ add: [p.id] }, p.name) })),
+              playlists.length ? { divider: true } : null,
+              { label: "New playlist…", Icon: IconPlus, onClick: () => setNaming({ forSelection: true }) },
+            ]}
+          />
+          {current && picked.size ? (
+            <ActionButton size="sm" onClick={() => changePicked({ remove: [current.id] }, current.name)}>
+              Remove from “{current.name}”
+            </ActionButton>
+          ) : null}
+          <button type="button" onClick={stopSelecting} aria-label="Stop selecting" className="shrink-0 p-1.5 rounded-lg text-fg-muted hover:text-fg hover:bg-surface-hover">
+            <IconX className="w-4 h-4" />
+          </button>
+        </div>
+      ) : null}
+      <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 [scrollbar-width:thin]">
         {items.length ? (
-          <>
-            <div className="grid gap-3 grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
-              {items.slice(0, shown).map((it) =>
-                it.type === "post" ? (
-                  <PostTile key={it.key} post={it.data} ctx={postCtx} layout="grid" />
-                ) : (
-                  <BookmarkCard key={it.key} bookmark={it.data} selecting={false} selected={false} onActivate={() => setViewingKey(it.key)} menu={bookmarkMenu(it.data)} />
-                ),
-              )}
+          grouped ? (
+            <div className="space-y-4">
+              {groups.map((g) => (
+                <section key={g.id} aria-label={g.name}>
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className="shrink-0 text-xs font-semibold text-fg-muted">{g.name}</span>
+                    <span className="shrink-0 text-[10px] tabular-nums text-fg-subtle">{g.items.length}</span>
+                    <span className="flex-1 h-px bg-edge" aria-hidden />
+                    {g.items.length > SECTION_MAX && g.id !== "none" ? (
+                      <button type="button" onClick={() => setPlaylist(g.id)} className="shrink-0 text-[11px] font-semibold text-primary hover:underline">
+                        See all
+                      </button>
+                    ) : null}
+                  </div>
+                  <div className={gridClass}>{g.items.slice(0, g.id === "none" ? shown : SECTION_MAX).map((it) => tile(it, g.id))}</div>
+                </section>
+              ))}
             </div>
+          ) : (
+          <>
+            <div className={gridClass}>{items.slice(0, shown).map((it) => tile(it))}</div>
             {items.length > shown ? (
               <div className="flex justify-center pt-4">
                 <ActionButton size="sm" onClick={() => setShown((n) => n + PAGE)}>Show more ({items.length - shown} left)</ActionButton>
               </div>
             ) : null}
           </>
+          )
         ) : total ? (
           <EmptyState
             Icon={IconSearch}
