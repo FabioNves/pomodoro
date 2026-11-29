@@ -1,10 +1,12 @@
 // What Movez Studio reads as inspiration: saved posts and Instagram bookmarks
-// as one list, newest first, with an opaque cursor. Pure functions (no models,
-// no imports), so the route and the tests share them.
+// as one list, newest first, with an opaque cursor. Pure functions (no models;
+// only the pure postFiles.js), so the route and the tests share them.
 //
 // Order: by date (a post's createdAt, a bookmark's savedAt or else createdAt)
 // descending, then posts before bookmarks, then id descending. A cursor names
 // the last item sent, and the next page is everything after it in that order.
+
+import { postFiles } from "../notebook/postFiles.js";
 
 const KIND_RANK = { post: 1, bookmark: 0 };
 
@@ -78,7 +80,16 @@ export function postItem(post, thumbUrl = null) {
     tags: post.tags || [],
     savedAt: sortDateOf("post", post).toISOString(),
     folder: "",
+    // Every file of the post (screenshots), fetched one by one with
+    // /file?id=post:<id>&index=<n>; index 0 is the one thumbUrl shows.
+    files: postFiles(post).map((f, index) => ({ index, media: f.kind, width: f.width, height: f.height, duration: f.duration })),
   };
+}
+
+/** The `index` query parameter of the file/thumb routes: a whole number ≥ 0, default 0, or null when malformed. */
+export function fileIndexOf(value) {
+  if (value == null || value === "") return 0;
+  return /^\d{1,2}$/.test(String(value)) ? Number(value) : null;
 }
 
 /** An Instagram bookmark as Studio sees it (no file of its own, so no thumbnail). */

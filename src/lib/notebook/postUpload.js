@@ -33,6 +33,47 @@ export async function uploadFile(file, { name, mime, onProgress, signal } = {}) 
 }
 
 /**
+ * Uploads one image or video and its device-made thumbnail →
+ * `{ fileId, thumbId, width, height, duration }`, the entry a post's `files`
+ * takes. On failure nothing is left behind.
+ */
+export async function uploadMedia(file, { onProgress, signal } = {}) {
+  const mime = mediaTypeOf(file);
+  const kind = mediaKindOf(mime);
+  if (!kind) {
+    throw new Error(`${file.name || "That file"} is not an image or a video.`);
+  }
+  const media = await describeMedia(file, kind);
+  // The thumbnail is tiny next to the media, so it gets the last slice of
+  // the progress bar rather than a share of it.
+  const fileId = await uploadFile(file, { mime, onProgress: (p) => onProgress?.(p * (media.blob ? 0.95 : 1)), signal });
+  let thumbId = null;
+  if (media.blob) {
+    try {
+      thumbId = await uploadFile(media.blob, { name: `thumb-${file.name || "post"}.jpg`, mime: "image/jpeg", signal });
+    } catch (error) {
+      console.warn("[posts] thumbnail upload failed:", error?.message || error);
+    }
+  }
+  onProgress?.(1);
+  return { fileId, thumbId, width: media.width || 0, height: media.height || 0, duration: Math.round(media.duration || 0) };
+}
+
+/** Uploads several files one after the other; on a failure the ones already sent are dropped. */
+async function uploadAll(files, { onProgress, signal } = {}) {
+  const entries = [];
+  try {
+    for (let i = 0; i < files.length; i += 1) {
+      entries.push(await uploadMedia(files[i], { onProgress: (p) => onProgress?.((i + p) / files.length), signal }));
+    }
+  } catch (error) {
+    await Promise.all(entries.flatMap((e) => [discard(e.fileId), discard(e.thumbId)]));
+    throw error;
+  }
+  return entries;
+}
+
+/**
  * Full "dropped a file" flow: work out the thumbnail, upload both files and
  * create the post.
  *
@@ -41,40 +82,51 @@ export async function uploadFile(file, { name, mime, onProgress, signal } = {}) 
  * @returns {Promise<{ post: object, storage: object }>}
  */
 export async function uploadPost(file, { fields = {}, onProgress, signal } = {}) {
-  const mime = mediaTypeOf(file);
-  const kind = mediaKindOf(mime);
-  if (!kind) {
-    throw new Error(`${file.name || "That file"} is not an image or a video.`);
-  }
+  return uploadPostFiles([file], { fields, onProgress, signal });
+}
 
-  const media = await describeMedia(file, kind);
-  // The thumbnail is tiny next to the media, so it gets the last slice of
-  // the progress bar rather than a share of it.
-  const fileId = await uploadFile(file, { mime, onProgress: (p) => onProgress?.(p * (media.blob ? 0.95 : 1)), signal });
-
-  let thumbId = null;
-  if (media.blob) {
-    try {
-      thumbId = await uploadFile(media.blob, {
-        name: `thumb-${file.name || "post"}.jpg`,
-        mime: "image/jpeg",
-        signal,
-      });
-    } catch (error) {
-      console.warn("[posts] thumbnail upload failed:", error?.message || error);
-    }
-  }
-  onProgress?.(1);
-
+/**
+ * One post from several images/videos (a share of screenshots, a link with
+ * its screenshots): every file is uploaded, then the post is created with all
+ * of them, in order. `fields.title` defaults to the first file's name.
+ */
+export async function uploadPostFiles(files, { fields = {}, onProgress, signal } = {}) {
+  const entries = await uploadAll(files, { onProgress, signal });
   try {
-    return await createPost({ fileId, thumbId, file, media, fields, signal });
+    return await notebookApi("/api/notebook/posts", {
+      method: "POST",
+      body: {
+        files: entries,
+        title: fields.title ?? titleFromFileName(files[0]?.name),
+        note: fields.note || "",
+        sourceUrl: fields.sourceUrl || "",
+        ...(fields.platform ? { platform: fields.platform } : {}),
+        tags: fields.tags || [],
+      },
+      signal,
+    });
   } catch (error) {
     // The bytes are already stored and would sit against the quota until the
     // daily sweep; drop them now, since no post will ever point at them.
-    await discard(fileId);
-    await discard(thumbId);
+    await Promise.all(entries.flatMap((e) => [discard(e.fileId), discard(e.thumbId)]));
     throw error;
   }
+}
+
+/** Adds images/videos to an existing post ("Add screenshots") → `{ post, storage }`. */
+export async function addFilesToPost(postId, files, { onProgress, signal } = {}) {
+  const entries = await uploadAll(files, { onProgress, signal });
+  try {
+    return await notebookApi("/api/notebook/posts/files", { method: "POST", body: { id: postId, files: entries }, signal });
+  } catch (error) {
+    await Promise.all(entries.flatMap((e) => [discard(e.fileId), discard(e.thumbId)]));
+    throw error;
+  }
+}
+
+/** Removes file `index` from a post → `{ post, storage }`. */
+export function removePostFile(postId, index) {
+  return notebookApi("/api/notebook/posts/files", { method: "DELETE", body: { id: postId, index } });
 }
 
 /** Drops an upload nothing refers to. Never throws: cleanup is best effort. */
@@ -85,24 +137,4 @@ async function discard(fileId) {
   } catch {
     /* the daily sweep will get it */
   }
-}
-
-async function createPost({ fileId, thumbId, file, media, fields, signal }) {
-  const data = await notebookApi("/api/notebook/posts", {
-    method: "POST",
-    body: {
-      fileId,
-      thumbId,
-      title: fields.title ?? titleFromFileName(file.name),
-      note: fields.note || "",
-      sourceUrl: fields.sourceUrl || "",
-      ...(fields.platform ? { platform: fields.platform } : {}),
-      width: media.width,
-      height: media.height,
-      duration: Math.round(media.duration || 0),
-      tags: fields.tags || [],
-    },
-    signal,
-  });
-  return data;
 }

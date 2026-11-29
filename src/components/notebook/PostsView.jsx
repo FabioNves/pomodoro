@@ -10,7 +10,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import toast from "react-hot-toast";
 import { apiUrl, openExternal } from "@/lib/platform";
 import { notebookApi } from "@/lib/notebook/client";
-import { uploadPost } from "@/lib/notebook/postUpload";
+import { uploadPost, addFilesToPost, removePostFile } from "@/lib/notebook/postUpload";
 import { filesFromDataTransfer, urlFromDataTransfer } from "@/lib/notebook/media";
 import {
   PLATFORMS,
@@ -315,6 +315,11 @@ function PostTile({ post, ctx, layout }) {
             <IconPin className="w-3 h-3" />
           </span>
         ) : null}
+        {post.files?.length > 1 ? (
+          <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded bg-black/65 text-white text-[10px] tabular-nums" title={`${post.files.length} files`}>
+            1/{post.files.length}
+          </span>
+        ) : null}
         <PopoverMenu
           label={`Options for ${post.title || "this post"}`}
           items={ctx.menu(post)}
@@ -561,6 +566,38 @@ export default function PostsView({ onCountChange }) {
       );
       setViewing((v) => (v && v.id === post.id ? { ...v, pinned: post.pinned } : v));
       toast.error(e.message || "Could not update the post.");
+    }
+  };
+
+  // "Add screenshots" / remove one, from the viewer: the post comes back whole.
+  const replacePost = (post, used) => {
+    setPosts((prev) => prev.map((p) => (p.id === post.id ? post : p)));
+    setViewing((v) => (v && v.id === post.id ? post : v));
+    if (used) setStorage(used);
+  };
+  const addFilesTo = async (post, files) => {
+    const media = [...files].filter((f) => mediaKindOf(mediaTypeOf(f)));
+    if (!media.length) {
+      toast.error("Choose images or videos.");
+      return 0;
+    }
+    const id = toast.loading(media.length > 1 ? `Adding ${media.length} files…` : "Adding the file…");
+    try {
+      const data = await addFilesToPost(post.id, media);
+      replacePost(data.post, data.storage);
+      toast.success(media.length > 1 ? `${media.length} files added` : "File added", { id });
+      return media.length;
+    } catch (e) {
+      toast.error(e.message || "Could not add the files.", { id });
+      return 0;
+    }
+  };
+  const removeFileFrom = async (post, index) => {
+    try {
+      const data = await removePostFile(post.id, index);
+      replacePost(data.post, data.storage);
+    } catch (e) {
+      toast.error(e.message || "Could not remove the file.");
     }
   };
 
@@ -819,6 +856,8 @@ export default function PostsView({ onCountChange }) {
         onEdit={(post) => setEditing(post)}
         onDelete={deletePost}
         onTogglePin={togglePin}
+        onAddFiles={addFilesTo}
+        onRemoveFile={removeFileFrom}
       />
 
       <PostEditor

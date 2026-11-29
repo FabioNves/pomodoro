@@ -26,7 +26,8 @@ README.md has the commands.
   `src/lib/access/connections.js`, `src/lib/usage`, `src/lib/news` (except `src/lib/news/client.js`,
   `schedule.js`, `kinds.js`, `locales.js` and `topicSuggestions.js`, which
   are shared with the browser), `src/lib/notebook/server.js`,
-  `src/lib/business/server.js`, `src/lib/integrations`, `src/models` and
+  `src/lib/business/server.js`, `src/lib/notebook/postsServer.js`,
+  `src/lib/notebook/r2.js`, `src/lib/integrations`, `src/models` and
   `src/proxy.js`; the static export drops `src/app/api` and `src/proxy.js`.
   Never import those modules from a page or component.
 - Routes that hold private data verify the session JWT with
@@ -171,6 +172,26 @@ README.md has the commands.
   `NOTEBOOK_POST_MAX_MB` and `NOTEBOOK_POSTS_QUOTA_MB`.
 - Thumbnails are made on the device before the upload, so the grid loads
   small JPEGs and the server never decodes anything.
+- A post holds up to `MAX_POST_FILES` (12) files: `NotebookPost.files[]`
+  (`{ file, thumb, kind, width, height, duration }`), e.g. a link plus its
+  screenshots. files[0] is mirrored into the older `file`/`thumb`/`kind`/size
+  fields (`fieldsForFiles()`), and posts saved before `files` existed are read
+  through `postFiles()` (`src/lib/notebook/postFiles.js`, pure, tested). Always
+  go through those two; never read `post.file` alone for "the post's media",
+  and check a file is unused with `fileInUse()` (it looks at `files` too).
+  The viewer's strip adds files (`POST /api/notebook/posts/files`) and removes
+  one (`DELETE … { id, index }`); the last file of a post without a link
+  cannot be removed (delete the post instead).
+- R2: with `POMODRIVE_R2_ACCOUNT_ID`, `POMODRIVE_R2_ACCESS_KEY_ID`,
+  `POMODRIVE_R2_SECRET_ACCESS_KEY` and `POMODRIVE_R2_BUCKET` (default
+  `pomodrive-files`, a bucket of PomoDRIVE's own) set, a finished upload moves
+  from the chunks to `posts/<userId>/<uuid>` in the bucket
+  (`storeCompletedFile()` after the last chunk; on any failure it stays in the
+  database and works). `NotebookPostFile.storage` ("db" | "r2") and `key` say
+  where a file is, and `streamFor()` reads from there, ranges included; the
+  env never decides that for an existing file. Deleting a file deletes its
+  object. `scripts/move-post-files-to-r2.mjs` moves older files (dry run, then
+  `--apply`; resumable).
 - `<img>` and `<video>` cannot send the session header, so media is served
   by `/api/notebook/posts/file` against an HMAC in the URL (`mediaUrl()`),
   which also answers byte ranges so videos seek. The owner is part of what
@@ -242,8 +263,10 @@ README.md has the commands.
 - Movez Studio reads saved posts and Instagram bookmarks as inspiration:
   `GET /api/integrations/studio/inspiration?cursor=&limit=&kind=` (one list,
   newest first: a post by createdAt, a bookmark by savedAt else createdAt;
-  dismissed bookmarks left out), plus `/thumb?id=post:<id>` and
-  `/file?id=post:<id>` for a post's thumbnail and original upload. The item
+  dismissed bookmarks left out), plus `/thumb?id=post:<id>&index=<n>` and
+  `/file?id=post:<id>&index=<n>` for a post's thumbnail and original upload
+  (`index` defaults to 0). A post item's `files` lists every file as
+  `{ index, media, width, height, duration }`. The item
   shape, the order and the cursor are pure functions in
   `src/lib/integrations/studioItems.js` (tests in `tests/integrations.test.mjs`);
   the Studio side is coded against that shape, so change both together.
@@ -254,8 +277,9 @@ README.md has the commands.
   (intent filters in `native/android/.../AndroidManifest.xml`,
   `@capgo/capacitor-share-target`). `onShareReceived()` and `readSharedFile()`
   in `src/lib/platform.js` hand the share to `NativeBridge`, which saves it
-  with `saveShare()` (`src/lib/notebook/shareSave.js`): each image or video
-  becomes a post (the shared link as its source), a link alone a link post.
+  with `saveShare()` (`src/lib/notebook/shareSave.js`): one share is ONE post,
+  the shared link as its source and every image or video as its files
+  (`planShare()`, up to `MAX_POST_FILES`), a link alone a link post.
   `sharedLinkPost()` (`src/lib/notebook/share.js`, shared) picks the link out
   of what apps send ("text https://…", the title apart, and so on).
 - The installed web app has a GET `share_target` in `site.webmanifest`
@@ -758,10 +782,11 @@ README.md has the commands.
   the plan's verdict loads. Reduced motion stops both.
 - The files (each theme's SVG, PNG, animated SVG and WebP under
   `public/logo/pomodrive-new/<theme>/`, the manifest icons in `app/`,
-  `src/app/favicon.ico` and `native/desktop/build/icon.png`) are built from
+  `src/app/favicon.ico`, `native/desktop/build/icon.png`, and the Android
+  launcher icons and splash screens (`native/android/.../res`) and iOS app
+  icon and splash (`native/ios/.../Assets.xcassets`)) are built from
   the same module by `npm run build:logos`. Change the module, then run it;
-  never edit those files by hand. `public/logo/pomodrive-png` and
-  `pomodrive-svg` are the old logo, no longer used.
+  never edit those files by hand. The old logo files were deleted.
 - An installed web app keeps the icon it was installed with. The manifest
   (`public/site.webmanifest`, written by hand) and the apple-touch-icon in the
   root layout carry `?v=` on their icon URLs: bump it with every new icon

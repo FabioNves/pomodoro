@@ -3,9 +3,11 @@
 // Full-screen viewer for a saved post: the image or video large, its note
 // and link beside it, and arrow keys to move through the collection. A link
 // post from a site with a player (embedFor()) plays in the viewer too.
-// Pin and edit are optional: Bookmarks leaves them out.
+// Pin and edit are optional: Bookmarks leaves them out. A post with several
+// files (screenshots) shows them as a strip under the media; with onAddFiles /
+// onRemoveFile the strip also adds and removes them.
 
-import React, { useEffect } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { apiUrl, openExternal } from "@/lib/platform";
@@ -32,7 +34,14 @@ export default function PostViewer({
   onDelete,
   onTogglePin = null,
   deleteLabel = "Delete post",
+  onAddFiles = null,
+  onRemoveFile = null,
 }) {
+  const [active, setActive] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const picker = useRef(null);
+  const postId = post?.id;
+  useEffect(() => setActive(0), [postId]);
   useEffect(() => {
     if (!post) return undefined;
     const onKey = (e) => {
@@ -48,6 +57,22 @@ export default function PostViewer({
 
   // A link from YouTube, Vimeo, Instagram or TikTok plays right here.
   const embed = post && !post.url ? embedFor(post.sourceUrl) : null;
+  // The file on stage: one of the post's files, or the post itself (older DTOs).
+  const files = post?.files?.length ? post.files : post?.url ? [{ index: 0, kind: post.kind, url: post.url, thumbUrl: post.thumbUrl }] : [];
+  const cur = files[Math.min(active, Math.max(0, files.length - 1))] || null;
+  const showStrip = !!post && (files.length > 1 || !!onAddFiles);
+  const addPicked = async (e) => {
+    const list = [...(e.target.files || [])];
+    e.target.value = "";
+    if (!list.length || !onAddFiles) return;
+    setBusy(true);
+    try {
+      const count = await onAddFiles(post, list);
+      if (count) setActive(files.length);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return createPortal(
     <AnimatePresence>
@@ -131,20 +156,20 @@ export default function PostViewer({
               className="flex-1 min-w-0 h-full flex items-center justify-center"
               onMouseDown={(e) => e.stopPropagation()}
             >
-              {post.kind === "video" && post.url ? (
+              {cur?.kind === "video" && cur.url ? (
                 // apiUrl(): the shells serve the page from the bundle, so a
                 // relative media path has to point back at the API.
                 <video
-                  key={post.url}
-                  src={apiUrl(post.url)}
-                  poster={post.thumbUrl ? apiUrl(post.thumbUrl) : undefined}
+                  key={cur.url}
+                  src={apiUrl(cur.url)}
+                  poster={cur.thumbUrl ? apiUrl(cur.thumbUrl) : undefined}
                   controls
                   autoPlay
                   playsInline
                   className="max-h-full max-w-full rounded-xl bg-black"
                 />
-              ) : post.kind === "image" && post.url ? (
-                <img src={apiUrl(post.url)} alt={post.title || "Saved post"} className="max-h-full max-w-full rounded-xl object-contain" />
+              ) : cur?.kind === "image" && cur.url ? (
+                <img src={apiUrl(cur.url)} alt={post.title || "Saved post"} className="max-h-full max-w-full rounded-xl object-contain" />
               ) : embed ? (
                 // A size container, so the player can be as large as the
                 // space allows in either direction and keep its shape.
@@ -186,6 +211,56 @@ export default function PostViewer({
               <IconChevronRight className="w-6 h-6" />
             </button>
           </div>
+
+          {showStrip ? (
+            <div className="shrink-0 px-4 pb-2 flex items-center gap-2 overflow-x-auto [scrollbar-width:thin]" onMouseDown={(e) => e.stopPropagation()} aria-label="Files of this post">
+              {files.map((f, i) => (
+                <div key={f.url || i} className="relative shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setActive(i)}
+                    aria-label={`Show file ${i + 1} of ${files.length}`}
+                    aria-current={cur === f || undefined}
+                    className={`block w-14 h-14 rounded-lg overflow-hidden border-2 transition-colors ${cur === f ? "border-primary" : "border-white/15 hover:border-white/40"}`}
+                  >
+                    {f.thumbUrl || f.kind === "image" ? (
+                      <img src={apiUrl(f.thumbUrl || f.url)} alt="" className="w-full h-full object-cover" loading="lazy" />
+                    ) : (
+                      <span className="w-full h-full flex items-center justify-center bg-white/10 text-[10px] text-white/80">Video</span>
+                    )}
+                  </button>
+                  {onRemoveFile && (files.length > 1 || post.sourceUrl) ? (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!window.confirm("Remove this file from the post?")) return;
+                        await onRemoveFile(post, i);
+                        setActive((a) => Math.max(0, Math.min(a, files.length - 2)));
+                      }}
+                      aria-label={`Remove file ${i + 1}`}
+                      title="Remove"
+                      className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-black/80 text-white/90 hover:bg-danger flex items-center justify-center"
+                    >
+                      <IconX className="w-3 h-3" />
+                    </button>
+                  ) : null}
+                </div>
+              ))}
+              {onAddFiles ? (
+                <>
+                  <input ref={picker} type="file" accept="image/*,video/*" multiple hidden onChange={addPicked} />
+                  <button
+                    type="button"
+                    disabled={busy || files.length >= 12}
+                    onClick={() => picker.current?.click()}
+                    className="shrink-0 h-14 px-3 rounded-lg border-2 border-dashed border-white/25 text-xs text-white/85 hover:border-white/50 disabled:opacity-40"
+                  >
+                    {busy ? "Adding…" : "+ Add screenshots"}
+                  </button>
+                </>
+              ) : null}
+            </div>
+          ) : null}
 
           {post.note || post.sourceUrl || post.tags?.length ? (
             <footer

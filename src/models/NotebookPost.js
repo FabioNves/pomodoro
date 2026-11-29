@@ -18,6 +18,25 @@ const notebookPostSchema = new mongoose.Schema(
     width: { type: Number, default: 0 },
     height: { type: Number, default: 0 },
     duration: { type: Number, default: 0 },
+    // Every media file of the post, in order (screenshots of one post, a share of several images).
+    // files[0] is mirrored into file/thumb/width/height/duration above, which older code reads;
+    // posts saved before this field have it empty and are read through postFiles() in postFiles.js.
+    files: {
+      type: [
+        new mongoose.Schema(
+          {
+            file: { type: mongoose.Schema.Types.ObjectId, ref: "NotebookPostFile", required: true },
+            thumb: { type: mongoose.Schema.Types.ObjectId, ref: "NotebookPostFile", default: null },
+            kind: { type: String, enum: ["image", "video"], required: true },
+            width: { type: Number, default: 0 },
+            height: { type: Number, default: 0 },
+            duration: { type: Number, default: 0 },
+          },
+          { _id: false },
+        ),
+      ],
+      default: [],
+    },
     tags: { type: [String], default: [] },
     pinned: { type: Boolean, default: false },
   },
@@ -28,6 +47,8 @@ notebookPostSchema.index({ user: 1, createdAt: -1 });
 // Answers "does a post already use this upload?" without a collection scan.
 notebookPostSchema.index({ user: 1, file: 1 });
 notebookPostSchema.index({ user: 1, thumb: 1 });
+notebookPostSchema.index({ user: 1, "files.file": 1 });
+notebookPostSchema.index({ user: 1, "files.thumb": 1 });
 
 export default mongoose.models.NotebookPost ||
   mongoose.model("NotebookPost", notebookPostSchema);

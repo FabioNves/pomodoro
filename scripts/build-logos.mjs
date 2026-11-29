@@ -15,6 +15,7 @@
 //   public/logo/pomodrive-new/app/           manifest icons and apple-touch-icon
 //   src/app/favicon.ico                      16, 32 and 48 px
 //   native/desktop/build/icon.png            the desktop app's icon
+//   native/android/.../res, native/ios/.../Assets.xcassets   launcher icons and splash screens
 //
 // Uses the sharp that Next.js installs.
 import fs from "node:fs";
@@ -134,6 +135,60 @@ const favicon = await Promise.all(
 write(path.join(ROOT, "src", "app", "favicon.ico"), ico(favicon));
 await render(tile(512, 0.12, 0.22), 512).toFile(path.join(ROOT, "native", "desktop", "build", "icon.png"));
 count += 8;
+
+// Phone apps: launcher icons and splash screens, Dark colours.
+const BG = "#15272d";
+const droid = path.join(ROOT, "native", "android", "app", "src", "main", "res");
+const DENSITY = { mdpi: 1, hdpi: 1.5, xhdpi: 2, xxhdpi: 3, xxxhdpi: 4 };
+const ldpi = (kind, d) => path.join(droid, `${kind}-${d}`);
+for (const [d, k] of Object.entries(DENSITY)) {
+  const dir = ldpi("mipmap", d);
+  fs.mkdirSync(dir, { recursive: true });
+  const legacy = Math.round(48 * k);
+  await render(tile(legacy, 0.12, 0.18), legacy).toFile(path.join(dir, "ic_launcher.png"));
+  await render(tile(legacy, 0.12, 0.5), legacy).toFile(path.join(dir, "ic_launcher_round.png"));
+  // Adaptive: a 108 dp canvas of which the middle 66 dp stays visible.
+  const fg = Math.round(108 * k);
+  const art = logoSvg({ layout: "icon", theme: "dark", background: false, frame: { size: fg, pad: 0.2, radius: 0 } });
+  await render(art, fg).toFile(path.join(dir, "ic_launcher_foreground.png"));
+}
+write(path.join(droid, "values", "ic_launcher_background.xml"),
+  `<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">${BG}</color>
+</resources>`);
+// The vector background Capacitor ships is a white grid; the colour above replaces it.
+write(path.join(droid, "drawable", "ic_launcher_background.xml"),
+  `<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="${BG}" android:pathData="M0,0h108v108h-108z"/>
+</vector>`);
+const splashSizes = {
+  "drawable": [480, 320], "drawable-port-mdpi": [320, 480], "drawable-port-hdpi": [480, 800],
+  "drawable-port-xhdpi": [720, 1280], "drawable-port-xxhdpi": [960, 1600], "drawable-port-xxxhdpi": [1280, 1920],
+  "drawable-land-mdpi": [480, 320], "drawable-land-hdpi": [800, 480], "drawable-land-xhdpi": [1280, 720],
+  "drawable-land-xxhdpi": [1600, 960], "drawable-land-xxxhdpi": [1920, 1280],
+};
+for (const [dir, [w, h]] of Object.entries(splashSizes)) {
+  const size = Math.round(Math.min(w, h) * 0.34);
+  const art = await render(logoSvg({ layout: "icon", theme: "dark", background: false, frame: { size, pad: 0, radius: 0 } }), size).toBuffer();
+  await sharp({ create: { width: w, height: h, channels: 3, background: BG } })
+    .composite([{ input: art, top: Math.round((h - size) / 2), left: Math.round((w - size) / 2) }])
+    .png().toFile(path.join(droid, dir, "splash.png"));
+}
+const ios = path.join(ROOT, "native", "ios", "App", "App", "Assets.xcassets");
+await render(tile(1024, 0.16), 1024).flatten({ background: BG }).toFile(path.join(ios, "AppIcon.appiconset", "AppIcon-512@2x.png"));
+{
+  const size = Math.round(2732 * 0.2);
+  const art = await render(logoSvg({ layout: "icon", theme: "dark", background: false, frame: { size, pad: 0, radius: 0 } }), size).toBuffer();
+  for (const n of ["splash-2732x2732.png", "splash-2732x2732-1.png", "splash-2732x2732-2.png"]) {
+    await sharp({ create: { width: 2732, height: 2732, channels: 3, background: BG } })
+      .composite([{ input: art, top: Math.round((2732 - size) / 2), left: Math.round((2732 - size) / 2) }])
+      .png().toFile(path.join(ios, "Splash.imageset", n));
+  }
+}
+count += 40;
 
 console.log(`${count} files written`);
 if (clipped.length) {

@@ -10,6 +10,7 @@ import IntegrationKey from "@/models/IntegrationKey";
 import NotebookPost from "@/models/NotebookPost";
 import NotebookPostFile from "@/models/NotebookPostFile";
 import { byteRange, fileStream } from "@/lib/notebook/postsServer";
+import { postFiles } from "@/lib/notebook/postFiles";
 import { jsonError } from "@/utils/apiValidation";
 import { describeAccess, denyIfLocked, loadUser } from "@/lib/access/server";
 import { recordRequest, enterUsageContext } from "@/lib/usage/track";
@@ -55,12 +56,14 @@ export function keyDto(record) {
 
 /**
  * Streams one of the key owner's post files for Studio: `which` is "thumb"
- * (the thumbnail, else the image itself) or "file" (the original upload).
- * Byte ranges are honoured, as the notebook's own media route does.
+ * (the thumbnail, else the image itself) or "file" (the original upload),
+ * of the post's file number `index` (0 = the first). Byte ranges are
+ * honoured, as the notebook's own media route does.
  */
-export async function postMediaResponse(req, userId, postId, which) {
-  const post = postId ? await NotebookPost.findOne({ _id: postId, user: userId }).select("kind file thumb").lean() : null;
-  const fileId = !post ? null : which === "thumb" ? post.thumb || (post.kind === "image" ? post.file : null) : post.file;
+export async function postMediaResponse(req, userId, postId, which, index = 0) {
+  const post = postId ? await NotebookPost.findOne({ _id: postId, user: userId }).select("kind file thumb files width height duration").lean() : null;
+  const entry = post ? postFiles(post)[index] : null;
+  const fileId = !entry ? null : which === "thumb" ? entry.thumb || (entry.kind === "image" ? entry.file : null) : entry.file;
   const file = fileId ? await NotebookPostFile.findOne({ _id: fileId, user: userId, complete: true }) : null;
   if (!file) return jsonError(404, "No file for this item.");
 

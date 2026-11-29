@@ -4,16 +4,18 @@ import NotebookPost from "@/models/NotebookPost";
 import { requireUser } from "@/lib/sessionAuth";
 import { validateJsonBody } from "@/utils/apiValidation";
 import { SIGN_IN, objectId, run, apiError } from "@/lib/notebook/server";
-import { PLATFORM_KEYS, POST_LIMITS, detectPlatform, mediaKindOf } from "@/lib/notebook/posts";
+import { PLATFORM_KEYS, POST_LIMITS, detectPlatform } from "@/lib/notebook/posts";
 import {
   postDto,
   filesOf,
-  claimFile,
+  claimEntries,
+  fileEntry,
   deleteFiles,
   storageLimits,
   storageUsed,
   sweepOrphanFiles,
 } from "@/lib/notebook/postsServer";
+import { MAX_POST_FILES, fieldsForFiles, postFileIds } from "@/lib/notebook/postFiles";
 
 const title = z.string().trim().max(POST_LIMITS.title);
 const note = z.string().trim().max(POST_LIMITS.note);
@@ -49,8 +51,9 @@ export async function GET(req) {
 }
 
 // POST /api/notebook/posts
-// { fileId?, thumbId?, title?, note?, platform?, sourceUrl?, width?, height?, duration?, tags? }
-// A post needs a finished upload (fileId) or a link (sourceUrl), or both.
+// { fileId?, thumbId?, files?: [{ fileId, thumbId?, width?, height?, duration? }], title?, note?,
+//   platform?, sourceUrl?, width?, height?, duration?, tags? }
+// A post needs a finished upload (fileId, or several in files) or a link (sourceUrl), or both.
 export async function POST(req) {
   const auth = await requireUser(req, SIGN_IN);
   if (!auth.ok) return auth.response;
@@ -67,35 +70,30 @@ export async function POST(req) {
       height: z.number().int().min(0).max(100000).optional(),
       duration: z.number().min(0).max(24 * 3600).optional(),
       tags: tags.optional(),
+      files: z.array(fileEntry).max(MAX_POST_FILES).optional(),
     }),
   );
   if (!body.ok) return body.response;
 
   return run("POST posts", async () => {
     await connectToDB();
-    const { fileId, thumbId, sourceUrl: url = "", ...rest } = body.data;
-    if (!fileId && !url) throw apiError(400, "Add a file or a link");
+    const { fileId, thumbId, files: many = [], sourceUrl: url = "", ...rest } = body.data;
+    // The single-file form is the first entry of the list form.
+    const entries = fileId ? [{ fileId, thumbId, width: rest.width, height: rest.height, duration: rest.duration }, ...many] : many;
+    if (!entries.length && !url) throw apiError(400, "Add a file or a link");
+    if (entries.length > MAX_POST_FILES) throw apiError(400, `A post holds at most ${MAX_POST_FILES} files`);
 
-    const file = await claimFile(auth.userId, fileId);
-    const thumb = thumbId && thumbId !== fileId ? await claimFile(auth.userId, thumbId, { kinds: ["image"] }) : null;
-    const kind = file ? mediaKindOf(file.mime) : "link";
-
+    const files = await claimEntries(auth.userId, entries);
     const post = await NotebookPost.create({
       user: auth.userId,
       title: rest.title || "",
       note: rest.note || "",
       platform: rest.platform || (url ? detectPlatform(url) : "other"),
       sourceUrl: url,
-      kind,
-      file: file ? file._id : null,
-      thumb: thumb ? thumb._id : null,
-      width: rest.width || 0,
-      height: rest.height || 0,
-      duration: rest.duration || 0,
+      ...fieldsForFiles(files),
       tags: rest.tags || [],
     });
-    const files = await filesOf([post]);
-    return Response.json({ post: postDto(post, files), storage: await storage(auth.userId) }, { status: 201 });
+    return Response.json({ post: postDto(post, await filesOf([post])), storage: await storage(auth.userId) }, { status: 201 });
   });
 }
 
@@ -145,7 +143,7 @@ export async function DELETE(req) {
     await connectToDB();
     const post = await NotebookPost.findOneAndDelete({ _id: body.data.id, user: auth.userId });
     if (!post) throw apiError(404, "Post not found");
-    await deleteFiles([post.file, post.thumb]);
+    await deleteFiles(postFileIds(post));
     return Response.json({ ok: true, id: String(post._id), storage: await storage(auth.userId) });
   });
 }

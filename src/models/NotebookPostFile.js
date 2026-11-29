@@ -1,8 +1,9 @@
 import mongoose from "mongoose";
 
 // A file behind a saved post (the media itself or its thumbnail). The bytes
-// live in NotebookPostChunk documents of `chunkSize` bytes each, written one
-// request at a time; the file is `complete` once every chunk has arrived.
+// arrive in NotebookPostChunk documents of `chunkSize` bytes each, one request
+// at a time; the file is `complete` once every chunk has arrived. With R2
+// configured they then move to the bucket (storage "r2") and the chunks go.
 const notebookPostFileSchema = new mongoose.Schema(
   {
     user: { type: String, required: true, index: true },
@@ -13,6 +14,10 @@ const notebookPostFileSchema = new mongoose.Schema(
     chunkCount: { type: Number, required: true },
     received: { type: Number, default: 0 },
     complete: { type: Boolean, default: false },
+    // Where the bytes are: "db" (NotebookPostChunk documents) or "r2" (the
+    // object `key` in the POMODRIVE_R2_BUCKET bucket, once the upload is complete).
+    storage: { type: String, enum: ["db", "r2"], default: "db" },
+    key: { type: String, default: "" },
   },
   { timestamps: true },
 );

@@ -1,20 +1,21 @@
 import { z } from "zod";
 import { connectToDB } from "@/lib/db";
-import NotebookPost from "@/models/NotebookPost";
 import NotebookPostFile from "@/models/NotebookPostFile";
 import NotebookPostChunk from "@/models/NotebookPostChunk";
 import { requireUser } from "@/lib/sessionAuth";
 import { validateJsonBody, validateSearchParams } from "@/utils/apiValidation";
 import { SIGN_IN, objectId, run, apiError } from "@/lib/notebook/server";
 import { POST_LIMITS, IMAGE_TYPES, VIDEO_TYPES, formatBytes } from "@/lib/notebook/posts";
-import { storageLimits, storageUsed, sweepOrphanFiles, deleteFiles } from "@/lib/notebook/postsServer";
+import { storageLimits, storageUsed, sweepOrphanFiles, deleteFiles, fileInUse, storeCompletedFile } from "@/lib/notebook/postsServer";
 
 // Chunked uploads for saved posts. The browser starts an upload (POST),
 // sends the pieces one request at a time (PUT, raw bytes) and, once the
 // last piece is in, creates the post with the file id. Each request stays
-// under the request-body limit of serverless hosts.
+// under the request-body limit of serverless hosts. With R2 configured the
+// finished file then moves to the bucket (storeCompletedFile).
 
-export const maxDuration = 60;
+// The last chunk also moves a finished file to R2 (up to NOTEBOOK_POST_MAX_MB).
+export const maxDuration = 300;
 
 // POST /api/notebook/posts/upload  { name, mime, size }  -> { fileId, chunkSize, chunkCount }
 export async function POST(req) {
@@ -100,6 +101,8 @@ export async function PUT(req) {
       if (updated.received >= updated.chunkCount && !updated.complete) {
         updated.complete = true;
         await updated.save();
+        // With R2 set up the bytes move to the bucket now; otherwise they stay as chunks.
+        await storeCompletedFile(updated);
       }
       return Response.json({ received: updated.received, complete: updated.complete });
     }
@@ -118,8 +121,7 @@ export async function DELETE(req) {
     await connectToDB();
     const file = await NotebookPostFile.findOne({ _id: body.data.id, user: auth.userId });
     if (!file) throw apiError(404, "Upload not found");
-    const used = await NotebookPost.exists({ user: auth.userId, $or: [{ file: file._id }, { thumb: file._id }] });
-    if (used) throw apiError(400, "That upload belongs to a post; delete the post instead");
+    if (await fileInUse(auth.userId, file._id)) throw apiError(400, "That upload belongs to a post; delete the post instead");
     await deleteFiles([file._id]);
     return Response.json({ ok: true });
   });

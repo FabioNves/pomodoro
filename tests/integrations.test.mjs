@@ -38,7 +38,7 @@ test("a post maps to the Studio item contract", () => {
   const post = { _id: oid(1), platform: "tiktok", sourceUrl: "https://tiktok.com/@a/video/1", title: "Hook", note: "Great opener", kind: "video", width: 1080, height: 1920, duration: 14.5, tags: ["reels"], createdAt: new Date("2026-11-20T10:00:00Z") };
   assert.deepEqual(postItem(post, "https://x/thumb"), {
     id: `post:${oid(1)}`, kind: "post", platform: "tiktok", url: "https://tiktok.com/@a/video/1", title: "Hook", caption: "Great opener", author: "",
-    media: "video", thumbUrl: "https://x/thumb", width: 1080, height: 1920, duration: 14.5, tags: ["reels"], savedAt: "2026-11-20T10:00:00.000Z", folder: "",
+    media: "video", thumbUrl: "https://x/thumb", width: 1080, height: 1920, duration: 14.5, tags: ["reels"], savedAt: "2026-11-20T10:00:00.000Z", folder: "", files: [],
   });
   assert.equal(postItem({ ...post, kind: "link", platform: undefined, sourceUrl: undefined }).media, "link");
   assert.equal(postItem({ ...post, platform: undefined }).platform, "other");

@@ -48,11 +48,11 @@ export default function NativeBridge() {
       const id = toast.loading("Saving to Posts…");
       try {
         const files = await Promise.all((share.files || []).map(readSharedFile));
-        const { saved, skipped } = await saveShare({ title: share.title, texts: share.texts, files });
+        const { files: count, skipped } = await saveShare({ title: share.title, texts: share.texts, files });
         toast.success(
           (t) => (
             <span className="flex items-center gap-3">
-              <span>{saved > 1 ? `${saved} posts saved` : "Saved to Posts"}{skipped ? ` (${skipped} skipped)` : ""}</span>
+              <span>{count > 1 ? `Saved to Posts with ${count} files` : "Saved to Posts"}{skipped ? ` (${skipped} skipped)` : ""}</span>
               <button
                 type="button"
                 className="text-primary font-semibold"
