@@ -122,6 +122,13 @@ export async function showDesktopNotification(payload) {
   }
 }
 
+export async function closeDesktopNotification() {
+  if (getPlatform() !== "electron" || typeof window.pomodrive?.closeNotify !== "function") return;
+  try {
+    await window.pomodrive.closeNotify();
+  } catch {}
+}
+
 export function onDeepLink(handler) {
   const platform = getPlatform();
 
@@ -151,4 +158,36 @@ export function onDeepLink(handler) {
   }
 
   return () => {};
+}
+
+/**
+ * Phone apps only: content shared to PomoDRIVE from another app's share sheet
+ * (`{ title, texts, files: [{ uri, name, mimeType }] }`). The handler also
+ * gets a share the app was opened with. Returns an unsubscribe function; a
+ * no-op on the website and the desktop app.
+ */
+export function onShareReceived(handler) {
+  if (getPlatform() !== "capacitor") return () => {};
+  let cancelled = false;
+  let listener = null;
+  import("@capgo/capacitor-share-target")
+    .then(async ({ CapacitorShareTarget }) => {
+      if (cancelled) return;
+      listener = await CapacitorShareTarget.addListener("shareReceived", handler);
+      if (cancelled) listener.remove();
+    })
+    .catch((error) => console.warn("[platform] share target unavailable:", error?.message || error));
+  return () => {
+    cancelled = true;
+    listener?.remove();
+  };
+}
+
+/** A file from onShareReceived() as a File the upload code can read. */
+export async function readSharedFile({ uri, name, mimeType }) {
+  const src = window.Capacitor?.convertFileSrc ? window.Capacitor.convertFileSrc(uri) : uri;
+  const res = await fetch(src);
+  if (!res.ok) throw new Error(`Could not read the shared file (${res.status}).`);
+  const blob = await res.blob();
+  return new File([blob], name || "shared", { type: mimeType || blob.type });
 }

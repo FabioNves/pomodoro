@@ -26,7 +26,7 @@ README.md has the commands.
   `src/lib/access/connections.js`, `src/lib/usage`, `src/lib/news` (except `src/lib/news/client.js`,
   `schedule.js`, `kinds.js`, `locales.js` and `topicSuggestions.js`, which
   are shared with the browser), `src/lib/notebook/server.js`,
-  `src/lib/business/server.js`, `src/models` and
+  `src/lib/business/server.js`, `src/lib/integrations`, `src/models` and
   `src/proxy.js`; the static export drops `src/app/api` and `src/proxy.js`.
   Never import those modules from a page or component.
 - Routes that hold private data verify the session JWT with
@@ -226,6 +226,45 @@ README.md has the commands.
   events; the card opens `PostViewer` with the full player. Previews never
   come from fetching Instagram pages on the server: that is scraping, and
   Instagram blocks it.
+
+## Integrations (Movez Studio)
+
+- Another app reads an account with an **integration key**, made under
+  Settings → Connections (`src/components/settings/ConnectionsSettings.jsx`,
+  routes `/api/integrations/keys`). A key is `pd_` + 40 URL-safe characters,
+  shown once; `IntegrationKey` stores only its SHA-256 hash and prefix. One
+  active key per (user, integration): a new one revokes the old. Integrations
+  and their scope are `INTEGRATIONS` in `src/lib/integrations/keys.js`.
+- `requireIntegrationKey()` (`src/lib/integrations/server.js`) authenticates
+  `Authorization: Bearer pd_…`, checks the scope and the owner's plan for the
+  feature behind the data, and writes `lastUsedAt` at most once a minute. It
+  never accepts a session JWT, and `requireUser()` never accepts a key.
+- Movez Studio reads saved posts and Instagram bookmarks as inspiration:
+  `GET /api/integrations/studio/inspiration?cursor=&limit=&kind=` (one list,
+  newest first: a post by createdAt, a bookmark by savedAt else createdAt;
+  dismissed bookmarks left out), plus `/thumb?id=post:<id>` and
+  `/file?id=post:<id>` for a post's thumbnail and original upload. The item
+  shape, the order and the cursor are pure functions in
+  `src/lib/integrations/studioItems.js` (tests in `tests/integrations.test.mjs`);
+  the Studio side is coded against that shape, so change both together.
+
+## Sharing to PomoDRIVE
+
+- Android: PomoDRIVE is in the share sheet for links, text, images and videos
+  (intent filters in `native/android/.../AndroidManifest.xml`,
+  `@capgo/capacitor-share-target`). `onShareReceived()` and `readSharedFile()`
+  in `src/lib/platform.js` hand the share to `NativeBridge`, which saves it
+  with `saveShare()` (`src/lib/notebook/shareSave.js`): each image or video
+  becomes a post (the shared link as its source), a link alone a link post.
+  `sharedLinkPost()` (`src/lib/notebook/share.js`, shared) picks the link out
+  of what apps send ("text https://…", the title apart, and so on).
+- The installed web app has a GET `share_target` in `site.webmanifest`
+  opening `/share`, which saves the link and opens Posts. Files are not taken
+  there (that needs a service-worker POST handler).
+- iOS needs a Share Extension target (Xcode: File → New → Target → Share
+  Extension, an App Group shared with the app, and the extension code from the
+  plugin's README writing the shared items to the group); until then iOS has
+  no share entry. The web code needs no change for it.
 
 ## Business
 

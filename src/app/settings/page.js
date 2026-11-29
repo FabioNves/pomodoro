@@ -19,6 +19,7 @@ import {
 } from "@/lib/timerSettings";
 import BrandLoader from "@/components/brand/BrandLoader";
 import DragonSettings from "@/components/dragon/DragonSettings";
+import ConnectionsSettings from "@/components/settings/ConnectionsSettings";
 
 /** On/off switch drawn with the theme tokens. */
 function Toggle({ checked, onChange, label }) {
@@ -610,6 +611,8 @@ export default function SettingsPage() {
             ) : null}
           </div>
         </div>
+
+        <ConnectionsSettings />
 
         {/* Account Section */}
         <DragonSettings />

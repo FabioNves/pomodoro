@@ -30,6 +30,27 @@
                 <data android:scheme="pomodrive" android:host="auth" />
             </intent-filter>
 
+            <!-- Share → PomoDRIVE: links, text, images and videos from other apps' share sheets.
+                 @capgo/capacitor-share-target hands them to the web code (onShareReceived in src/lib/platform.js),
+                 which saves them as notebook posts. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+            </intent-filter>
+
         </activity>
 
         <provider

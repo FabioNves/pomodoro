@@ -21,7 +21,7 @@ import toast from "react-hot-toast";
 import { useTimerSettings } from "@/hooks/useTimerSettings";
 import { createSoundKit } from "@/utils/sounds";
 import { apiJson } from "@/utils/apiClient";
-import { TIMER_ACTIONS, onTimerNotificationAction, showTimerNotification } from "@/utils/notifications";
+import { TIMER_ACTIONS, closeTimerNotification, onTimerNotificationAction, showTimerNotification } from "@/utils/notifications";
 import { formatTimer } from "@/lib/timerSettings";
 import {
   TIMER_RUN_KEY,
@@ -83,6 +83,9 @@ const { pause: A_PAUSE, resume: A_RESUME, startBreak: A_BREAK, startFocus: A_FOC
  * focus, saving nothing, like Reset) or end the session (after it, saving
  * it, like Finish).
  */
+// Running/paused status toasts disappear on their own after a minute.
+const STATUS_TOAST_MS = 60000;
+
 function stateNotification(run, { title } = {}) {
   const left = formatTimer(secondsLeft(run), "digital");
   const about = run.context?.tasks?.[0]?.task || run.context?.title || "";
@@ -91,6 +94,7 @@ function stateNotification(run, { title } = {}) {
     return {
       title: title || (run.running ? "Focus running" : "Focus paused"),
       body: `${left} left${on}`,
+      autoCloseMs: title ? 0 : STATUS_TOAST_MS,
       actions: [
         run.running ? { id: A_PAUSE, label: "Pause" } : { id: A_RESUME, label: "Resume" },
         { id: A_END, label: "Stop" },
@@ -101,6 +105,7 @@ function stateNotification(run, { title } = {}) {
   return {
     title: title || (waiting ? "Focus complete" : run.running ? "Break running" : "Break paused"),
     body: waiting ? `${run.focusMinutes} minutes of focus done${on}` : `${left} of break left${on}`,
+    autoCloseMs: waiting || title ? 0 : STATUS_TOAST_MS,
     actions: [
       waiting ? { id: A_BREAK, label: "Start break" } : run.running ? { id: A_PAUSE, label: "Pause" } : { id: A_RESUME, label: "Resume" },
       { id: A_END, label: "End session" },
@@ -303,6 +308,7 @@ export function TimerProvider({ children }) {
     return {
       start: on((r) => {
         soundsRef.current.start();
+        closeTimerNotification();
         return startFocusOn(r);
       }),
       pause: on((r) => {
@@ -326,6 +332,7 @@ export function TimerProvider({ children }) {
       restart: on((r) => {
         soundsRef.current.stopAlarm();
         soundsRef.current.start();
+        closeTimerNotification();
         return startFocusOn(blankRun({
           focusMinutes: r.focusMinutes,
           breakMinutes: r.breakMinutes,

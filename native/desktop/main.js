@@ -388,7 +388,7 @@ let timerToast = null;
 const xmlText = (v) =>
   String(v ?? "").replace(/[<>&"']/g, (c) => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" })[c]);
 
-function showTimerNotification({ title, body, actions }) {
+function showTimerNotification({ title, body, actions, autoCloseMs }) {
   if (!Notification.isSupported()) return false;
   const buttons = (Array.isArray(actions) ? actions : [])
     .filter((a) => a && TIMER_ACTIONS.has(a.id) && typeof a.label === "string")
@@ -413,9 +413,18 @@ function showTimerNotification({ title, body, actions }) {
   toast.on("click", () => deliverDeepLink(link("open")));
   toast.show();
   timerToast = toast;
+  // Status toasts ("Focus running") clear themselves, so they need no click.
+  const ms = Number(autoCloseMs);
+  if (ms > 0) setTimeout(() => { try { toast.close(); } catch {} if (timerToast === toast) timerToast = null; }, Math.min(ms, 600000));
   return true;
 }
 
+ipcMain.handle("timer-close", (event) => {
+  trustedSender(event);
+  try { timerToast?.close(); } catch {}
+  timerToast = null;
+  return true;
+});
 ipcMain.handle("timer-notify", (event, payload) => {
   trustedSender(event);
   return showTimerNotification(payload || {});

@@ -25,6 +25,7 @@
     "@capacitor/core": "^8.5.1",
     "@capacitor/ios": "^8.5.1",
     "@capacitor/local-notifications": "^8.3.1",
+    "@capgo/capacitor-share-target": "^8.0.68",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@react-oauth/google": "^0.12.1",
     "axios": "^1.8.4",

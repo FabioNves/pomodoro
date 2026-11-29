@@ -3,7 +3,7 @@
 // API; the mobile app uses native local notifications, because Android's
 // WebView has no Notification API at all.
 
-import { DEEP_LINK_SCHEME, getPlatform, onDeepLink, showDesktopNotification } from "@/lib/platform";
+import { DEEP_LINK_SCHEME, closeDesktopNotification, getPlatform, onDeepLink, showDesktopNotification } from "@/lib/platform";
 
 async function nativeNotifications() {
   const { LocalNotifications } = await import("@capacitor/local-notifications");
@@ -109,11 +109,11 @@ const TIMER_TAG = "pomodrive-timer";
  *    buttons; elsewhere it is a plain notification);
  *  - phone app, or no service worker: the plain notification, no buttons.
  */
-export async function showTimerNotification({ title, body = "", actions = [] }) {
+export async function showTimerNotification({ title, body = "", actions = [], autoCloseMs = 0 }) {
   const buttons = actions.filter((a) => ACTION_IDS.has(a.id)).slice(0, 2);
   const platform = getPlatform();
   if (platform === "electron") {
-    if (await showDesktopNotification({ title, body, actions: buttons })) return;
+    if (await showDesktopNotification({ title, body, actions: buttons, autoCloseMs })) return;
   }
   if (platform === "web" && "serviceWorker" in navigator && "Notification" in window && Notification.permission === "granted") {
     try {
@@ -129,6 +129,13 @@ export async function showTimerNotification({ title, body = "", actions = [] }) 
           actions: buttons.map((b) => ({ action: b.id, title: b.label })),
           data: { timer: true },
         });
+        if (autoCloseMs > 0) {
+          setTimeout(async () => {
+            try {
+              (await registration.getNotifications({ tag: TIMER_TAG })).forEach((n) => n.close());
+            } catch {}
+          }, autoCloseMs);
+        }
         return;
       }
     } catch (error) {
@@ -136,6 +143,21 @@ export async function showTimerNotification({ title, body = "", actions = [] }) 
     }
   }
   showNotification(title, { body });
+}
+
+/** Removes the timer notification on screen (e.g. "Session completed" once a new timer starts). */
+export async function closeTimerNotification() {
+  const platform = getPlatform();
+  if (platform === "electron") {
+    await closeDesktopNotification();
+    return;
+  }
+  if (platform === "web" && "serviceWorker" in navigator) {
+    try {
+      const registration = await navigator.serviceWorker.getRegistration();
+      (await registration?.getNotifications({ tag: TIMER_TAG }))?.forEach((n) => n.close());
+    } catch {}
+  }
 }
 
 /**
