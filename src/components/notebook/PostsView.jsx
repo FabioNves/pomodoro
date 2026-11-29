@@ -56,7 +56,7 @@ const ACCEPT = "image/*,video/*";
 
 /* ── add-a-link / edit dialog ──────────────────────────── */
 
-function PostEditor({ open, post, draft = null, title, onClose, onSave }) {
+export function PostEditor({ open, post, draft = null, title, onClose, onSave }) {
   const [fields, setFields] = useState({ title: "", note: "", sourceUrl: "", platform: "other", tags: "" });
   const [busy, setBusy] = useState(false);
   const [touchedPlatform, setTouchedPlatform] = useState(false);
@@ -230,7 +230,7 @@ function UploadTile({ job, onCancel }) {
   );
 }
 
-function PostTile({ post, ctx, layout }) {
+export function PostTile({ post, ctx, layout }) {
   // apiUrl(): inside the mobile and desktop shells the page is served from
   // the bundle, so a relative media path has to point back at the API.
   const raw = post.thumbUrl || (post.kind === "image" ? post.url : null);

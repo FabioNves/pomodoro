@@ -1,37 +1,15 @@
 "use client";
 
-// Notebook navigator: search, the views (built-in and saved) and the folder
-// tree. Rendered in the left column on desktop and as a slide-over on
-// mobile (then `onClose` is set).
+// Notebook navigator: the sections (Notes · Saved · Quotes), search, the
+// Notes modes (List | Folders | Brain) with the saved views, and the folder
+// tree. Rendered in the left column on desktop and, for the folder tree, as a
+// slide-over on phones (then `onClose` is set and the switches are left out:
+// the phone has them on the page itself).
 
 import React, { useRef } from "react";
 import FolderTree from "@/components/notebook/FolderTree";
-import {
-  IconBookmark,
-  IconBrain,
-  IconEdit,
-  IconFolder,
-  IconFolderPlus,
-  IconNote,
-  IconNotePlus,
-  IconPlus,
-  IconPosts,
-  IconQuote,
-  IconSearch,
-  IconTrash,
-  IconViews,
-  IconX,
-  PopoverMenu,
-} from "@/components/notebook/notebookUi";
-
-const BUILT_IN_VIEWS = [
-  { key: "folders", label: "Folders", Icon: IconFolder },
-  { key: "notes", label: "All notes", Icon: IconNote, count: "notes" },
-  { key: "brain", label: "Brain", Icon: IconBrain },
-  { key: "quotes", label: "Quotes", Icon: IconQuote, count: "quotes" },
-  { key: "posts", label: "Saved posts", Icon: IconPosts, count: "posts" },
-  { key: "bookmarks", label: "Bookmarks", Icon: IconBookmark, count: "bookmarks" },
-];
+import { NotesModeBar, SectionSwitch } from "@/components/notebook/NotebookNav";
+import { IconFolderPlus, IconNotePlus, IconSearch, IconX } from "@/components/notebook/notebookUi";
 
 function SectionHeader({ label, children }) {
   return (
@@ -56,43 +34,12 @@ function HeaderButton({ label, Icon, onClick }) {
   );
 }
 
-function ViewRow({ active, Icon, label, count, onClick, menu = null }) {
-  return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={onClick}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onClick();
-        }
-      }}
-      aria-current={active ? "page" : undefined}
-      className={`group flex items-center gap-2 px-2 py-1.5 rounded-lg text-sm cursor-pointer transition-colors ${
-        active ? "bg-primary-soft text-primary font-semibold" : "text-fg-muted hover:bg-surface-hover hover:text-fg"
-      }`}
-    >
-      <Icon className="w-4 h-4 shrink-0" />
-      <span className="flex-1 min-w-0 truncate">{label}</span>
-      {typeof count === "number" ? (
-        <span className="text-[10px] tabular-nums text-fg-subtle">{count}</span>
-      ) : null}
-      {menu ? (
-        <PopoverMenu
-          label={`Options for ${label}`}
-          items={menu}
-          className="opacity-0 group-hover:opacity-100 aria-expanded:opacity-100 focus-visible:opacity-100"
-        />
-      ) : null}
-    </div>
-  );
-}
-
 export default function NotebookSidebar({
+  section,
+  onSelectSection,
   views,
   activeViewKey,
-  counts = { quotes: 0, posts: 0, bookmarks: 0 },
+  counts = { quotes: 0, saved: 0 },
   onSelectView,
   onNewView,
   onEditView,
@@ -122,9 +69,10 @@ export default function NotebookSidebar({
   return (
     <div className="flex flex-col h-full min-h-0">
       <div className="p-3 border-b border-edge space-y-2">
+        {onClose ? null : <SectionSwitch compact section={section} counts={counts} onSelect={onSelectSection} />}
         {onClose ? (
           <div className="flex items-center justify-between">
-            <span className="text-sm font-semibold text-fg">Notebook</span>
+            <span className="text-sm font-semibold text-fg">Folders</span>
             <button
               type="button"
               onClick={onClose}
@@ -159,36 +107,17 @@ export default function NotebookSidebar({
       </div>
 
       <div className="flex-1 min-h-0 overflow-y-auto p-2 space-y-4 [scrollbar-width:thin]">
-        <section>
-          <SectionHeader label="Views">
-            <HeaderButton label="New view" Icon={IconPlus} onClick={onNewView} />
-          </SectionHeader>
-          <div className="space-y-0.5">
-            {BUILT_IN_VIEWS.map((v) => (
-              <ViewRow
-                key={v.key}
-                active={activeViewKey === v.key && !openDocId}
-                Icon={v.Icon}
-                label={v.label}
-                count={v.count === "notes" ? docs.length : v.count ? counts[v.count] : undefined}
-                onClick={() => onSelectView(v.key)}
-              />
-            ))}
-            {views.map((v) => (
-              <ViewRow
-                key={v.id}
-                active={activeViewKey === `v:${v.id}` && !openDocId}
-                Icon={IconViews}
-                label={v.name}
-                onClick={() => onSelectView(`v:${v.id}`)}
-                menu={[
-                  { label: "Edit view", Icon: IconEdit, onClick: () => onEditView(v) },
-                  { label: "Delete view", Icon: IconTrash, danger: true, onClick: () => onDeleteView(v) },
-                ]}
-              />
-            ))}
-          </div>
-        </section>
+        {onClose ? null : (
+          <NotesModeBar
+            className="px-1"
+            activeViewKey={activeViewKey}
+            views={views}
+            onSelectView={onSelectView}
+            onNewView={onNewView}
+            onEditView={onEditView}
+            onDeleteView={onDeleteView}
+          />
+        )}
 
         <section>
           <SectionHeader label="Folders">

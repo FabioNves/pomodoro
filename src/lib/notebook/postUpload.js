@@ -97,7 +97,9 @@ export async function uploadPostFiles(files, { fields = {}, onProgress, signal }
       method: "POST",
       body: {
         files: entries,
-        title: fields.title ?? titleFromFileName(files[0]?.name),
+        // A share with a link and no title leaves it empty: the server fills one in from the link.
+        title: fields.title || (fields.fromShare && fields.sourceUrl ? "" : titleFromFileName(files[0]?.name)),
+        ...(fields.fromShare ? { fromShare: true } : {}),
         note: fields.note || "",
         sourceUrl: fields.sourceUrl || "",
         ...(fields.platform ? { platform: fields.platform } : {}),

@@ -10,19 +10,17 @@ import { sanitizeHtml } from "@/lib/notebook/sanitize";
 import { countWords, htmlToText } from "@/lib/notebook/text";
 import { folderPathLabel } from "@/lib/notebook/tree";
 import DocumentTabs from "@/components/notebook/DocumentTabs";
+import TabStrip from "@/components/notebook/TabStrip";
 import RichTextEditor from "@/components/notebook/RichTextEditor";
 import MoveDialog from "@/components/notebook/MoveDialog";
 import {
   IconBack,
   IconCheck,
-  IconChevronDown,
   IconFolder,
   IconLink,
-  IconMenu,
   IconMove,
   IconPin,
   IconPlus,
-  IconTabs,
   IconTrash,
   PopoverMenu,
   Spinner,
@@ -195,7 +193,6 @@ export default function DocumentEditor({
 }) {
   const [title, setTitle] = useState(doc.title);
   const [saveState, setSaveState] = useState("saved");
-  const [tabsOpen, setTabsOpen] = useState(false);
   const [moving, setMoving] = useState(false);
   const [picking, setPicking] = useState(false);
   const [activeWords, setActiveWords] = useState(null);
@@ -285,7 +282,6 @@ export default function DocumentEditor({
       flushAll();
       onSelectTab(tabId);
     }
-    setTabsOpen(false);
   };
 
   const commitTitle = () => {
@@ -397,10 +393,11 @@ export default function DocumentEditor({
           <button
             type="button"
             className="md:hidden p-1.5 rounded-lg text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors"
-            aria-label="Open notebook menu"
+            aria-label="Folder tree"
+            title="Folder tree"
             onClick={onOpenSidebar}
           >
-            <IconMenu className="w-4 h-4" />
+            <IconFolder className="w-4 h-4" />
           </button>
         </div>
 
@@ -442,26 +439,21 @@ export default function DocumentEditor({
             <span className="sm:hidden">
               <SaveStatus state={saveState} onRetry={() => flushAll()} />
             </span>
-            <button
-              type="button"
-              onClick={() => setTabsOpen((o) => !o)}
-              aria-expanded={tabsOpen}
-              className="md:hidden inline-flex items-center gap-1 px-2 py-1 rounded-md border border-edge text-fg-muted hover:text-fg transition-colors max-w-[11rem]"
-            >
-              <IconTabs className="w-3.5 h-3.5 shrink-0" />
-              <span className="truncate">{activeTab ? activeTab.title : "Tabs"}</span>
-              <span className="text-fg-subtle tabular-nums">({doc.tabs.length})</span>
-              <IconChevronDown className={`w-3 h-3 transition-transform ${tabsOpen ? "rotate-180" : ""}`} />
-            </button>
           </div>
         </div>
       </header>
 
-      {tabsOpen ? (
-        <div className="md:hidden border-b border-edge max-h-64 flex flex-col">
-          {tabsPanel({ onClose: () => setTabsOpen(false), className: "flex-1 min-h-0" })}
-        </div>
-      ) : null}
+      {/* Phones: the tabs as a strip, one tap to switch (desktop keeps the outline beside the text). */}
+      <TabStrip
+        className="md:hidden border-b border-edge"
+        tabs={doc.tabs}
+        activeTabId={activeId}
+        onSelect={selectTab}
+        onAdd={onAddTab}
+        onRename={onRenameTab}
+        onMove={onMoveTab}
+        onDelete={onDeleteTab}
+      />
 
       <div className="flex-1 min-h-0 flex">
         {tabsPanel({ className: "hidden md:flex w-56 lg:w-60 shrink-0 border-r border-edge" })}

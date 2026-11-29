@@ -21,6 +21,8 @@ const notebookBookmarkSchema = new mongoose.Schema(
     importedAt: { type: Date, default: null },
     dismissed: { type: Boolean, default: false },
     folder: { type: mongoose.Schema.Types.ObjectId, ref: "NotebookBookmarkFolder", default: null },
+    // NotebookPlaylist ids (folders became playlists; a bookmark can be in several).
+    playlists: { type: [mongoose.Schema.Types.ObjectId], default: [] },
   },
   { timestamps: true },
 );
@@ -28,6 +30,7 @@ const notebookBookmarkSchema = new mongoose.Schema(
 notebookBookmarkSchema.index({ user: 1, code: 1 }, { unique: true });
 notebookBookmarkSchema.index({ user: 1, dismissed: 1, savedAt: -1 });
 notebookBookmarkSchema.index({ user: 1, folder: 1 });
+notebookBookmarkSchema.index({ user: 1, playlists: 1 });
 
 export default mongoose.models.NotebookBookmark ||
   mongoose.model("NotebookBookmark", notebookBookmarkSchema);

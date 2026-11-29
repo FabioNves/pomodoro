@@ -16,6 +16,8 @@ import {
   sweepOrphanFiles,
 } from "@/lib/notebook/postsServer";
 import { MAX_POST_FILES, fieldsForFiles, postFileIds } from "@/lib/notebook/postFiles";
+import { suggestTitle } from "@/lib/notebook/postTitle";
+import { checkPlaylists, touchPlaylists } from "@/lib/notebook/playlistsServer";
 
 const title = z.string().trim().max(POST_LIMITS.title);
 const note = z.string().trim().max(POST_LIMITS.note);
@@ -71,28 +73,36 @@ export async function POST(req) {
       duration: z.number().min(0).max(24 * 3600).optional(),
       tags: tags.optional(),
       files: z.array(fileEntry).max(MAX_POST_FILES).optional(),
+      // Saved from another app's share: the text it sent beside the link may be the title.
+      fromShare: z.boolean().optional(),
+      playlists: z.array(objectId).max(50).optional(),
     }),
   );
   if (!body.ok) return body.response;
 
   return run("POST posts", async () => {
     await connectToDB();
-    const { fileId, thumbId, files: many = [], sourceUrl: url = "", ...rest } = body.data;
+    const { fileId, thumbId, files: many = [], sourceUrl: url = "", fromShare = false, playlists = [], ...rest } = body.data;
     // The single-file form is the first entry of the list form.
     const entries = fileId ? [{ fileId, thumbId, width: rest.width, height: rest.height, duration: rest.duration }, ...many] : many;
     if (!entries.length && !url) throw apiError(400, "Add a file or a link");
     if (entries.length > MAX_POST_FILES) throw apiError(400, `A post holds at most ${MAX_POST_FILES} files`);
 
     const files = await claimEntries(auth.userId, entries);
+    const lists = await checkPlaylists(auth.userId, playlists);
+    // No title: one is filled in from the share text or the platform (never waits more than ~4 s).
+    const autoTitle = !rest.title && url ? await suggestTitle(url, { share: fromShare ? { texts: [rest.note || ""] } : null, timeoutMs: 4000 }) : "";
     const post = await NotebookPost.create({
       user: auth.userId,
-      title: rest.title || "",
+      title: rest.title || autoTitle,
+      playlists: lists,
       note: rest.note || "",
       platform: rest.platform || (url ? detectPlatform(url) : "other"),
       sourceUrl: url,
       ...fieldsForFiles(files),
       tags: rest.tags || [],
     });
+    await touchPlaylists(auth.userId, lists);
     return Response.json({ post: postDto(post, await filesOf([post])), storage: await storage(auth.userId) }, { status: 201 });
   });
 }

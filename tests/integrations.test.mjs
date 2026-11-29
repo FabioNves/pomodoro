@@ -1,44 +1,73 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bearerKey, generateKey, hashKey, isKeyShape, keyPrefix, shouldTouch } from "../src/lib/integrations/keys.js";
+import { authorizeStudio, normalizeStudioEmails, shouldTouch, STUDIO_SCOPE } from "../src/lib/integrations/studioAuth.js";
 import { afterCursorFilter, bookmarkItem, comesBefore, decodeCursor, encodeCursor, mergePage, postIdOf, postItem } from "../src/lib/integrations/studioItems.js";
 import { firstUrl, sharedLinkPost } from "../src/lib/notebook/share.js";
 
 const oid = (n) => n.toString(16).padStart(24, "0");
 
-test("keys are pd_ + 40 url-safe characters, unique, and only their hash is compared", () => {
-  const a = generateKey(), b = generateKey();
-  assert.match(a, /^pd_[A-Za-z0-9_-]{40}$/);
-  assert.notEqual(a, b);
-  assert.ok(isKeyShape(a));
-  assert.equal(hashKey(a), hashKey(a));
-  assert.notEqual(hashKey(a), hashKey(b));
-  assert.match(hashKey(a), /^[0-9a-f]{64}$/);
-  assert.equal(keyPrefix(a), a.slice(0, 10));
-});
-
-test("the bearer header must hold a well-formed key", () => {
-  const key = generateKey();
-  assert.equal(bearerKey(`Bearer ${key}`), key);
-  assert.equal(bearerKey(`bearer ${key} `), key);
-  assert.equal(bearerKey(key), null);
-  assert.equal(bearerKey("Bearer eyJhbGciOi.session.jwt"), null);
-  assert.equal(bearerKey(`Bearer ${key}x`), null);
-  assert.equal(bearerKey(null), null);
-});
-
-test("lastUsedAt is written at most once a minute", () => {
+test("lastReadAt is written at most once a minute", () => {
   const now = Date.parse("2026-11-28T12:00:00Z");
   assert.ok(shouldTouch(null, now));
   assert.ok(!shouldTouch(new Date(now - 30_000), now));
   assert.ok(shouldTouch(new Date(now - 61_000), now));
 });
 
+// Studio signs in with a hub service token; authorizeStudio() decides, given the lookups.
+const svc = (claims = {}) => ({ typ: "svc", sub: "studio-user", jti: "j", exp: 1, email: "ana@studio.com", scope: [STUDIO_SCOPE], ...claims });
+function deps({ payload = svc(), accounts = [], plan = true } = {}) {
+  return {
+    verify: async (header) => (header === "Bearer good" ? payload : null),
+    // own account first, then accounts that listed the email
+    candidates: async (email) => accounts.filter((a) => a.user.email === email || a.connection?.studioEmails?.includes(email)),
+    planAllows: async () => plan,
+  };
+}
+const account = (email, enabled, studioEmails = []) => ({ user: { _id: email, email }, connection: { _id: `c-${email}`, enabled, studioEmails } });
+
+test("studio: a missing or invalid token, a wrong scope or no email is 401 bad_token", async () => {
+  for (const [header, payload] of [[null, svc()], ["Bearer bad", svc()], ["Bearer good", svc({ scope: ["status:read"] })], ["Bearer good", svc({ scope: undefined })], ["Bearer good", svc({ email: undefined })], ["Bearer good", svc({ email: "not-an-email" })]]) {
+    const r = await authorizeStudio(header, deps({ payload, accounts: [account("ana@studio.com", true)] }));
+    assert.deepEqual([r.ok, r.status, r.code], [false, 401, "bad_token"], `${header} ${JSON.stringify(payload)}`);
+  }
+});
+
+test("studio: an email no account has is 404 no_account", async () => {
+  const r = await authorizeStudio("Bearer good", deps({ accounts: [account("bo@x.com", true)] }));
+  assert.deepEqual([r.ok, r.status, r.code], [false, 404, "no_account"]);
+});
+
+test("studio: the switch off is 403 not_allowed; on is allowed, matched case-insensitively", async () => {
+  const off = await authorizeStudio("Bearer good", deps({ accounts: [account("ana@studio.com", false)] }));
+  assert.deepEqual([off.ok, off.status, off.code], [false, 403, "not_allowed"]);
+  const on = await authorizeStudio("Bearer good", deps({ payload: svc({ email: "ANA@Studio.com" }), accounts: [account("ana@studio.com", true)] }));
+  assert.equal(on.ok, true);
+  assert.equal(on.user.email, "ana@studio.com");
+  assert.equal(on.email, "ana@studio.com");
+});
+
+test("studio: an extra Studio email reads the account that listed it", async () => {
+  const r = await authorizeStudio("Bearer good", deps({ accounts: [account("me@pomodrive.com", true, ["ana@studio.com"])] }));
+  assert.equal(r.ok, true);
+  assert.equal(r.user.email, "me@pomodrive.com");
+});
+
+test("studio: a plan without saved posts is 403 plan", async () => {
+  const r = await authorizeStudio("Bearer good", deps({ accounts: [account("ana@studio.com", true)], plan: false }));
+  assert.deepEqual([r.ok, r.status, r.code], [false, 403, "plan"]);
+});
+
+test("studio emails: valid, lower case, deduped, own one dropped, at most 3", () => {
+  assert.deepEqual(normalizeStudioEmails([" A@x.com", "a@x.com", "me@p.com", ""], "Me@P.com"), { ok: true, emails: ["a@x.com"] });
+  assert.equal(normalizeStudioEmails(["nope"]).ok, false);
+  assert.equal(normalizeStudioEmails(["a@x.com", "b@x.com", "c@x.com", "d@x.com"]).ok, false);
+});
+
 test("a post maps to the Studio item contract", () => {
   const post = { _id: oid(1), platform: "tiktok", sourceUrl: "https://tiktok.com/@a/video/1", title: "Hook", note: "Great opener", kind: "video", width: 1080, height: 1920, duration: 14.5, tags: ["reels"], createdAt: new Date("2026-11-20T10:00:00Z") };
   assert.deepEqual(postItem(post, "https://x/thumb"), {
     id: `post:${oid(1)}`, kind: "post", platform: "tiktok", url: "https://tiktok.com/@a/video/1", title: "Hook", caption: "Great opener", author: "",
-    media: "video", thumbUrl: "https://x/thumb", width: 1080, height: 1920, duration: 14.5, tags: ["reels"], savedAt: "2026-11-20T10:00:00.000Z", folder: "", files: [],
+    media: "video", thumbUrl: "https://x/thumb", width: 1080, height: 1920, duration: 14.5, tags: ["reels"], savedAt: "2026-11-20T10:00:00.000Z", folder: "", files: [], playlists: [],
   });
   assert.equal(postItem({ ...post, kind: "link", platform: undefined, sourceUrl: undefined }).media, "link");
   assert.equal(postItem({ ...post, platform: undefined }).platform, "other");
@@ -116,4 +145,13 @@ test("shared links become link posts", () => {
   });
   assert.equal(sharedLinkPost({ url: "https://www.linkedin.com/posts/x" }).platform, "linkedin");
   assert.equal(sharedLinkPost({ texts: ["just words"] }), null);
+});
+
+test("items carry their playlist names, in their own order; unknown ids are left out", () => {
+  const names = new Map([[oid(7), "Hooks"], [oid(8), "Remake"]]);
+  const post = { _id: oid(3), kind: "link", createdAt: new Date("2026-11-20T00:00:00Z"), playlists: [oid(8), oid(9), oid(7)] };
+  assert.deepEqual(postItem(post, null, names).playlists, ["Remake", "Hooks"]);
+  const b = { _id: oid(4), kind: "reel", url: "https://www.instagram.com/reel/A/", savedAt: new Date("2026-11-01T00:00:00Z"), playlists: [oid(7)] };
+  assert.deepEqual(bookmarkItem(b, "", names).playlists, ["Hooks"]);
+  assert.deepEqual(bookmarkItem({ ...b, playlists: undefined }).playlists, []);
 });

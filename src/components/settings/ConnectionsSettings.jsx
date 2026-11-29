@@ -3,12 +3,12 @@
 import React, { useEffect, useState } from "react";
 import { notebookApi } from "@/lib/notebook/client";
 import { Locked } from "@/components/access/Gate";
+import Toggle from "@/components/settings/Toggle";
 
 // Settings → Connections. One row per app that may read this account; today
 // only Movez Studio, which reads saved posts and Instagram bookmarks as
-// inspiration. The key is shown once, right after it is made.
-
-const STUDIO = "movez-studio";
+// inspiration. Studio signs in through the Movez hub with the Studio user's
+// email, so there is no key: this switch is the whole consent.
 
 function when(iso) {
   if (!iso) return "never";
@@ -16,75 +16,67 @@ function when(iso) {
 }
 
 function StudioConnection() {
-  const [key, setKey] = useState(null);
-  const [secret, setSecret] = useState("");
+  const [data, setData] = useState(null);
+  const [draft, setDraft] = useState("");
   const [state, setState] = useState("loading"); // loading | ready | busy | error
   const [error, setError] = useState("");
-  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     let alive = true;
-    notebookApi(`/api/integrations/keys?integration=${STUDIO}`)
-      .then((data) => alive && (setKey(data.key), setState("ready")))
+    notebookApi("/api/integrations/studio/settings")
+      .then((d) => alive && (setData(d), setState("ready")))
       .catch((e) => alive && (setError(e.message || "Could not load the connection."), setState("error")));
     return () => { alive = false; };
   }, []);
 
-  async function create() {
-    if (key && !window.confirm("Make a new key? The current one stops working, so Movez Studio needs the new one.")) return;
-    setState("busy"); setError(""); setCopied(false);
-    try {
-      const data = await notebookApi("/api/integrations/keys", { method: "POST", body: { integration: STUDIO } });
-      setKey(data.key); setSecret(data.secret);
-    } catch (e) { setError(e.message || "Could not create the key."); }
-    setState("ready");
-  }
-
-  async function revoke() {
-    if (!window.confirm("Disconnect Movez Studio? Its key stops working at once.")) return;
+  async function save(patch) {
     setState("busy"); setError("");
-    try {
-      await notebookApi("/api/integrations/keys", { method: "DELETE", body: { integration: STUDIO } });
-      setKey(null); setSecret("");
-    } catch (e) { setError(e.message || "Could not revoke the key."); }
-    setState("ready");
+    try { setData(await notebookApi("/api/integrations/studio/settings", { method: "PUT", body: patch })); return true; }
+    catch (e) { setError(e.message || "Could not save."); return false; }
+    finally { setState("ready"); }
   }
 
-  async function copy() {
-    try { await navigator.clipboard.writeText(secret); setCopied(true); } catch { setError("Copy failed: select the key and copy it."); }
+  async function addEmail(e) {
+    e.preventDefault();
+    const email = draft.trim();
+    if (!email) return;
+    if (await save({ studioEmails: [...(data?.studioEmails || []), email] })) setDraft("");
   }
 
-  const busy = state === "busy" || state === "loading";
+  const busy = state !== "ready";
+  const emails = data?.studioEmails || [];
   return (
     <div className="bg-surface-2 p-4 rounded-lg space-y-3 transition-colors duration-300">
-      <div className="flex items-start justify-between gap-4 flex-wrap">
+      <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p className="font-medium text-sm text-fg">Movez Studio</p>
-          <p className="text-xs text-fg-muted">Lets Movez Studio read your saved posts and Instagram bookmarks as inspiration. Read only.</p>
-          {state !== "loading" && (
-            <p className="text-xs text-fg-subtle mt-1">
-              {key ? <>Connected · key <code className="text-fg">{key.prefix}…</code> · made {when(key.createdAt)} · last used {when(key.lastUsedAt)}</> : "Not connected"}
-            </p>
-          )}
+          <p className="text-xs text-fg-muted">Allow Movez Studio to read my saved posts and Instagram bookmarks, as inspiration. Read only.</p>
+          <p className="text-xs text-fg-subtle mt-1">
+            Studio signs in through the Movez hub with your Studio email{data?.email ? <> (<span className="text-fg">{data.email}</span>)</> : null}, so there is no key to copy.
+            {data?.enabled ? <> Last read by Studio: {when(data.lastReadAt)}.</> : null}
+          </p>
         </div>
-        <div className="flex gap-2 shrink-0">
-          <button type="button" disabled={busy} onClick={create} className="text-sm px-3 py-1.5 rounded-lg bg-primary text-primary-fg hover:opacity-90 disabled:opacity-50 transition-opacity">
-            {key ? "New key" : "Create key"}
-          </button>
-          {key && (
-            <button type="button" disabled={busy} onClick={revoke} className="text-sm px-3 py-1.5 rounded-lg border border-edge text-fg-muted hover:text-danger hover:border-danger/50 disabled:opacity-50 transition-colors">
-              Revoke
-            </button>
-          )}
-        </div>
+        <Toggle checked={!!data?.enabled} onChange={(on) => !busy && save({ enabled: on })} label="Allow Movez Studio to read my saved posts and Instagram bookmarks" />
       </div>
-      {secret && (
-        <div className="rounded-lg border border-primary/40 bg-primary-soft p-3 space-y-2" role="status">
-          <p className="text-xs text-fg">Copy this key now: it is shown only once. Paste it in Movez Studio → Creative → Inspiration → PomoDRIVE.</p>
-          <div className="flex gap-2 items-center">
-            <input readOnly value={secret} onFocus={(e) => e.target.select()} aria-label="Movez Studio key" className="flex-1 min-w-0 font-mono text-xs px-2 py-1.5 rounded-md bg-surface border border-edge text-fg" />
-            <button type="button" onClick={copy} className="text-xs px-3 py-1.5 rounded-lg border border-edge text-primary hover:bg-surface transition-colors">{copied ? "Copied" : "Copy"}</button>
-          </div>
+      {data && (
+        <div className="space-y-2 border-t border-edge pt-3">
+          <p className="text-xs text-fg-muted">Also allow these Studio emails <span className="text-fg-subtle">(if you use another email in Studio, up to {data.maxStudioEmails})</span></p>
+          {emails.length > 0 && (
+            <ul className="flex flex-wrap gap-2">
+              {emails.map((email) => (
+                <li key={email} className="flex items-center gap-1 text-xs pl-2 pr-1 py-1 rounded-md bg-surface border border-edge text-fg">
+                  {email}
+                  <button type="button" disabled={busy} onClick={() => save({ studioEmails: emails.filter((x) => x !== email) })} aria-label={`Remove ${email}`} className="px-1 text-fg-muted hover:text-danger disabled:opacity-50">×</button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {emails.length < data.maxStudioEmails && (
+            <form onSubmit={addEmail} className="flex gap-2">
+              <input type="email" value={draft} onChange={(e) => setDraft(e.target.value)} placeholder="studio@example.com" aria-label="Another Studio email" className="flex-1 min-w-0 text-xs px-2 py-1.5 rounded-md bg-surface border border-edge text-fg" />
+              <button type="submit" disabled={busy || !draft.trim()} className="text-xs px-3 py-1.5 rounded-lg border border-edge text-primary hover:bg-surface disabled:opacity-50 transition-colors">Add</button>
+            </form>
+          )}
         </div>
       )}
       {error && <p className="text-xs text-danger" role="alert">{error}</p>}

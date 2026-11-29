@@ -1,12 +1,12 @@
-// Authenticates another app's request by its integration key. Server only.
-//
-// `Authorization: Bearer pd_…` is looked up by its SHA-256 hash; a revoked
-// key, a removed account or a plan without the feature behind it is refused.
-// The key owner's sessions being revoked from the admin page does not revoke
-// keys: they are revoked on their own, from Settings.
+// Authenticates Movez Studio's requests (server only): a Movez hub service
+// token naming the Studio user by email, checked against the hub's public key
+// (HUB_ISSUER / HUB_AUDIENCE, as /api/hub/status). The decision itself is
+// `authorizeStudio()` in studioAuth.js (pure, tested); this file wires it to
+// the database and to the plan check.
 
 import { connectToDB } from "@/lib/db";
-import IntegrationKey from "@/models/IntegrationKey";
+import User from "@/models/User";
+import StudioConnection from "@/models/StudioConnection";
 import NotebookPost from "@/models/NotebookPost";
 import NotebookPostFile from "@/models/NotebookPostFile";
 import { byteRange, fileStream } from "@/lib/notebook/postsServer";
@@ -14,44 +14,52 @@ import { postFiles } from "@/lib/notebook/postFiles";
 import { jsonError } from "@/utils/apiValidation";
 import { describeAccess, denyIfLocked, loadUser } from "@/lib/access/server";
 import { recordRequest, enterUsageContext } from "@/lib/usage/track";
-import { bearerKey, hashKey, shouldTouch } from "@/lib/integrations/keys";
+import { verifyHubServiceToken } from "@/lib/hub-client.mjs";
+import { authorizeStudio, shouldTouch } from "@/lib/integrations/studioAuth";
 
-/**
- * @returns {Promise<{ ok: true, userId: string, key: object } | { ok: false, response: Response }>}
- */
-export async function requireIntegrationKey(req, { scope, feature }) {
-  const key = bearerKey(req.headers.get("authorization"));
-  if (!key) return { ok: false, response: jsonError(401, "Send the PomoDRIVE key as a Bearer token.") };
-  await connectToDB();
-  const record = await IntegrationKey.findOne({ hash: hashKey(key), revokedAt: null });
-  if (!record || record.scope !== scope) return { ok: false, response: jsonError(401, "This key is not valid. Make a new one in PomoDRIVE Settings.") };
+// Emails are checked by normalizeEmail() first (no spaces); escape the rest for an exact, case-insensitive match.
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-  const user = await loadUser(record.user);
-  if (!user) return { ok: false, response: jsonError(401, "The account behind this key no longer exists.") };
-  const access = await describeAccess(user);
-  const denied = feature ? denyIfLocked(access.registry, access.role, [feature]) : null;
-  if (denied) return { ok: false, response: denied };
-
-  const userId = String(user._id);
-  enterUsageContext({ userId, feature: feature || "other" });
-  recordRequest(req, userId, { feature });
-  if (shouldTouch(record.lastUsedAt)) {
-    IntegrationKey.updateOne({ _id: record._id }, { $set: { lastUsedAt: new Date() } }).catch(() => {});
+/** Accounts Studio's email may read: the one with that email first, then any that listed it. */
+async function studioCandidates(email) {
+  const own = await User.findOne({ email: new RegExp(`^${escapeRegex(email)}$`, "i") }).select("_id").lean();
+  const listers = await StudioConnection.find({ studioEmails: email }).lean();
+  const ids = [...new Set([...(own ? [String(own._id)] : []), ...listers.map((c) => c.user)])];
+  const out = [];
+  for (const id of ids) {
+    const user = await loadUser(id);
+    if (!user) continue;
+    const connection = listers.find((c) => c.user === id) || (await StudioConnection.findOne({ user: id }).lean());
+    out.push({ user, connection });
   }
-  return { ok: true, userId, key: record };
+  return out;
 }
 
-/** The settings view of a key: never the key or its hash. */
-export function keyDto(record) {
-  if (!record) return null;
-  return {
-    id: String(record._id),
-    name: record.name,
-    scope: record.scope,
-    prefix: record.prefix,
-    createdAt: record.createdAt ? new Date(record.createdAt).toISOString() : null,
-    lastUsedAt: record.lastUsedAt ? new Date(record.lastUsedAt).toISOString() : null,
-  };
+async function planAllows(user, feature) {
+  if (!feature) return true;
+  const access = await describeAccess(user);
+  return !denyIfLocked(access.registry, access.role, [feature]);
+}
+
+/**
+ * @returns {Promise<{ ok: true, userId: string } | { ok: false, response: Response }>}
+ */
+export async function requireStudioHub(req, { feature = "notebook" } = {}) {
+  await connectToDB();
+  const result = await authorizeStudio(req.headers.get("authorization"), {
+    verify: verifyHubServiceToken,
+    candidates: studioCandidates,
+    planAllows: (user) => planAllows(user, feature),
+  });
+  if (!result.ok) return { ok: false, response: Response.json({ error: result.error, code: result.code }, { status: result.status }) };
+
+  const userId = String(result.user._id);
+  enterUsageContext({ userId, feature: feature || "other" });
+  recordRequest(req, userId, { feature });
+  if (shouldTouch(result.connection.lastReadAt)) {
+    StudioConnection.updateOne({ _id: result.connection._id }, { $set: { lastReadAt: new Date() } }).catch(() => {});
+  }
+  return { ok: true, userId };
 }
 
 /**

@@ -19,15 +19,16 @@ import NotebookSidebar from "@/components/notebook/NotebookSidebar";
 import NotesView from "@/components/notebook/NotesView";
 import BrainView from "@/components/notebook/BrainView";
 import QuotesView from "@/components/notebook/QuotesView";
-import PostsView from "@/components/notebook/PostsView";
-import BookmarksView from "@/components/notebook/BookmarksView";
+import SavedView from "@/components/notebook/SavedView";
+import { NotesModeBar, SectionSwitch, sectionOf } from "@/components/notebook/NotebookNav";
 import DocumentEditor from "@/components/notebook/DocumentEditor";
 import ViewEditor from "@/components/notebook/ViewEditor";
 import {
   ActionButton,
   IconAlert,
   IconExternal,
-  IconMenu,
+  IconFolder,
+  IconSearch,
   IconNotePlus,
   IconX,
   Spinner,
@@ -37,6 +38,28 @@ import {
 function summaryOf(doc) {
   const { tabs, ...rest } = doc;
   return { ...rest, tabCount: tabs ? tabs.length : (rest.tabCount ?? 0) };
+}
+
+/** The tab a note was last read on, per device, so a note reopens where it was left. */
+const LAST_TAB_KEY = "pomodrive.notebook.lastTab";
+function readLastTab(docId) {
+  try {
+    return JSON.parse(localStorage.getItem(LAST_TAB_KEY) || "{}")[docId] || null;
+  } catch {
+    return null;
+  }
+}
+function writeLastTab(docId, tabId) {
+  try {
+    const all = JSON.parse(localStorage.getItem(LAST_TAB_KEY) || "{}");
+    all[docId] = tabId;
+    const keys = Object.keys(all);
+    // Keep the 300 most recent notes.
+    if (keys.length > 300) for (const k of keys.slice(0, keys.length - 300)) delete all[k];
+    localStorage.setItem(LAST_TAB_KEY, JSON.stringify(all));
+  } catch {
+    /* private mode: the note opens on its first tab */
+  }
 }
 
 function Loading({ label = "Loading your notebook…" }) {
@@ -84,13 +107,14 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
   const [docs, setDocs] = useState([]);
   const [settings, setSettings] = useState({ subjects: [], views: [] });
   const [suggested, setSuggested] = useState([]);
-  const [counts, setCounts] = useState({ quotes: 0, posts: 0, bookmarks: 0 });
+  const [counts, setCounts] = useState({ quotes: 0, saved: 0 });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [openDoc, setOpenDoc] = useState(null);
   const [openLoading, setOpenLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [search, setSearch] = useState("");
+  const [phoneSearch, setPhoneSearch] = useState(false);
   const [viewEditor, setViewEditor] = useState(null); // { view } to edit, {} to create
   const mountedRef = useRef(true);
 
@@ -141,7 +165,8 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
       setDocs(data.documents);
       setSettings(data.settings);
       setSuggested(data.suggestedSubjects || []);
-      setCounts(data.counts || { quotes: 0, posts: 0, bookmarks: 0 });
+      const c = data.counts || {};
+      setCounts({ quotes: c.quotes || 0, saved: (c.posts || 0) + (c.bookmarks || 0) });
     } catch (e) {
       if (!mountedRef.current) return;
       setLoadError(e.message || "Could not load your notebook.");
@@ -194,23 +219,25 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
       ? "brain"
       : viewParam === "quotes"
         ? "quotes"
-        : viewParam === "posts"
-          ? "posts"
-          : viewParam === "bookmarks"
-            ? "bookmarks"
-            : viewParam === "notes"
+        : viewParam === "posts" || viewParam === "bookmarks" || viewParam === "saved"
+          ? "saved"
+          : viewParam === "notes"
               ? "notes"
               : customView
                 ? "custom"
                 : "folders";
   const activeViewKey = mode === "custom" ? `v:${customView.id}` : mode;
-  const activeTabId =
-    openDoc && openDoc.tabs.some((t) => t.id === tabParam) ? tabParam : openDoc?.tabs[0]?.id || null;
+  const section = sectionOf(mode);
+  const hasTab = (id) => !!id && !!openDoc && openDoc.tabs.some((t) => t.id === id);
+  const lastTab = openDoc && !hasTab(tabParam) ? readLastTab(openDoc.id) : null;
+  const activeTabId = hasTab(tabParam) ? tabParam : hasTab(lastTab) ? lastTab : openDoc?.tabs[0]?.id || null;
+  useEffect(() => {
+    if (openDoc && activeTabId) writeLastTab(openDoc.id, activeTabId);
+  }, [openDoc, activeTabId]);
 
   // Stable, so the two self-loading views never see a new callback.
   const setQuoteCount = useCallback((quotes) => setCounts((c) => ({ ...c, quotes })), []);
-  const setPostCount = useCallback((posts) => setCounts((c) => ({ ...c, posts })), []);
-  const setBookmarkCount = useCallback((bookmarks) => setCounts((c) => ({ ...c, bookmarks })), []);
+  const setSavedCount = useCallback((saved) => setCounts((c) => ({ ...c, saved })), []);
 
   /* ── navigation ──────────────────────────────────────── */
 
@@ -227,6 +254,9 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
     setSearch("");
     setParams({ view: key === "folders" ? null : key, doc: null, tab: null, folder: null, subject: null });
   };
+
+  /** Notes opens on the folders; Saved and Quotes are their own views. */
+  const selectSection = (key) => selectView(key === "notes" ? "folders" : key);
 
   const openFolder = (id) => {
     setSidebarOpen(false);
@@ -530,6 +560,8 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
     });
 
   const sidebarProps = {
+    section,
+    onSelectSection: selectSection,
     views: settings.views,
     activeViewKey,
     counts,
@@ -548,7 +580,7 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
       if (value && docId) setParams({ doc: null, tab: null });
       // The graph, the quotes, the posts and the bookmarks have no note list
       // to filter, so typing in the box takes the user back to the notes.
-      if (value && (mode === "brain" || mode === "quotes" || mode === "posts" || mode === "bookmarks")) {
+      if (value && (mode === "brain" || mode === "quotes" || mode === "saved")) {
         setParams({ view: null, doc: null, tab: null });
       }
     },
@@ -603,10 +635,8 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
       );
   } else if (mode === "quotes") {
     content = <QuotesView onCountChange={setQuoteCount} />;
-  } else if (mode === "posts") {
-    content = <PostsView onCountChange={setPostCount} />;
-  } else if (mode === "bookmarks") {
-    content = <BookmarksView onCountChange={setBookmarkCount} />;
+  } else if (mode === "saved") {
+    content = <SavedView onCountChange={setSavedCount} />;
   } else if (mode === "brain") {
     content = (
       <BrainView
@@ -649,25 +679,66 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
         onRenameFolder={renameFolder}
         onDeleteFolder={deleteFolder}
         onEditView={(view) => setViewEditor({ view })}
+        onNewView={() => setViewEditor({})}
       />
     );
   }
 
   const newNoteButton =
-    mode === "quotes" || mode === "posts" || mode === "bookmarks" ? null : (
+    mode === "quotes" || mode === "saved" ? null : (
       <ActionButton tone="primary" Icon={IconNotePlus} onClick={newNoteHere} disabled={loading || !!loadError}>
         New note
       </ActionButton>
     );
-  const menuButton = (
-    <button
-      type="button"
-      className="md:hidden p-2 rounded-lg border border-edge text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors"
-      aria-label="Open notebook menu"
-      onClick={() => setSidebarOpen(true)}
-    >
-      <IconMenu className="w-5 h-5" />
-    </button>
+  // Phones: the sections and the Notes modes sit on the page (no menu to open
+  // first); the folder tree for deep nesting and folder moves is one button away.
+  const phoneNav = docId ? null : (
+    <div className="md:hidden px-3 pt-3 pb-2 border-b border-edge space-y-2 shrink-0">
+      <SectionSwitch section={section} counts={counts} onSelect={selectSection} />
+      {section === "notes" ? (
+        <NotesModeBar
+          activeViewKey={activeViewKey}
+          views={settings.views}
+          onSelectView={selectView}
+          onNewView={() => setViewEditor({})}
+          onEditView={(view) => setViewEditor({ view })}
+          onDeleteView={deleteView}
+          actions={
+            <>
+              <button
+                type="button"
+                aria-label="Search notes"
+                aria-pressed={phoneSearch || !!search}
+                onClick={() => setPhoneSearch((o) => !o)}
+                className={`p-1.5 rounded-lg border border-edge transition-colors ${phoneSearch || search ? "text-primary bg-primary-soft" : "text-fg-muted hover:text-fg"}`}
+              >
+                <IconSearch className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                aria-label="Folder tree"
+                title="Folder tree"
+                onClick={() => setSidebarOpen(true)}
+                className="p-1.5 rounded-lg border border-edge text-fg-muted hover:text-fg transition-colors"
+              >
+                <IconFolder className="w-4 h-4" />
+              </button>
+            </>
+          }
+        />
+      ) : null}
+      {section === "notes" && (phoneSearch || search) ? (
+        <input
+          type="search"
+          autoFocus
+          value={search}
+          onChange={(e) => sidebarProps.onSearch(e.target.value)}
+          placeholder="Search notes…"
+          aria-label="Search notes"
+          className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-edge text-sm text-fg outline-none placeholder:text-fg-subtle focus:border-focus"
+        />
+      ) : null}
+    </div>
   );
 
   return (
@@ -675,7 +746,6 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
       {/* Header */}
       {embedded ? (
         <div className="flex items-center gap-2 px-3 sm:px-4 py-2.5 border-b border-edge shrink-0">
-          {menuButton}
           <h2 className="flex-1 min-w-0 text-base font-semibold text-fg truncate">Notebook</h2>
           {newNoteButton}
           {onExpand ? (
@@ -708,12 +778,11 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
             Notebook
           </h1>
           <p className="hidden sm:block text-xs text-fg-muted mt-0.5">
-            Notes with tabs, folders, saved views, a Brain graph, your quotes, saved posts and Instagram bookmarks.
+            Notes with tabs and folders, your saved posts and Instagram bookmarks, and your quotes.
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
           {newNoteButton}
-          {menuButton}
         </div>
       </div>
       )}
@@ -760,7 +829,10 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
             ) : null}
           </AnimatePresence>
 
-          <div className="flex-1 min-w-0 flex flex-col min-h-0">{content}</div>
+          <div className="flex-1 min-w-0 flex flex-col min-h-0">
+            {phoneNav}
+            {content}
+          </div>
         </div>
       )}
 

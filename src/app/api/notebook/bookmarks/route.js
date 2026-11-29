@@ -6,6 +6,7 @@ import { requireUser } from "@/lib/sessionAuth";
 import { validateJsonBody } from "@/utils/apiValidation";
 import { SIGN_IN, objectId, run, apiError, bookmarkFolderDto } from "@/lib/notebook/server";
 import { BOOKMARK_LIMITS, instagramPostRef } from "@/lib/notebook/bookmarks";
+import { checkPlaylists, touchPlaylists } from "@/lib/notebook/playlistsServer";
 
 // Longer text is cut rather than refused, so one long caption cannot fail
 // a whole import.
@@ -31,6 +32,7 @@ function bookmarkDto(b) {
     savedAt: b.savedAt || null,
     importedAt: b.importedAt || null,
     folder: b.folder ? String(b.folder) : null,
+    playlists: (b.playlists || []).map(String),
   };
 }
 
@@ -68,6 +70,8 @@ export async function POST(req) {
     req,
     z.object({
       folder: objectId.nullable().optional(),
+      // An import can land in a playlist too (Saved: one per account, as folders were).
+      playlist: objectId.nullable().optional(),
       items: z
         .array(
           z.object({
@@ -117,6 +121,11 @@ export async function POST(req) {
       }),
       { ordered: false },
     );
+    if (body.data.playlist) {
+      await checkPlaylists(auth.userId, [body.data.playlist]);
+      await NotebookBookmark.updateMany({ user: auth.userId, code: { $in: [...byCode.keys()] } }, { $addToSet: { playlists: body.data.playlist } });
+      await touchPlaylists(auth.userId, [body.data.playlist]);
+    }
     if (folder) {
       await NotebookBookmark.updateMany(
         { user: auth.userId, code: { $in: [...byCode.keys()] }, folder: null },

@@ -55,15 +55,20 @@ export function afterCursorFilter(kind, cursor, field, toId) {
   return { $or: [later, { ...sameDate, _id: { $lt: toId(cursor.id) } }] };
 }
 
+/** Playlist names of an item, in its own order; unknown ids are left out. */
+export function namesOf(ids = [], names = new Map()) {
+  return (ids || []).map((id) => names.get(String(id))).filter(Boolean);
+}
+
 function media(kind) {
   return kind === "image" || kind === "video" ? kind : "link";
 }
 
 /**
  * A saved post as Studio sees it. `thumbUrl` is built by the caller (it needs
- * the site's origin) and passed in, or null.
+ * the site's origin) and passed in, or null. `playlistNames` maps playlist id → name.
  */
-export function postItem(post, thumbUrl = null) {
+export function postItem(post, thumbUrl = null, playlistNames = new Map()) {
   return {
     id: `post:${post._id}`,
     kind: "post",
@@ -83,6 +88,7 @@ export function postItem(post, thumbUrl = null) {
     // Every file of the post (screenshots), fetched one by one with
     // /file?id=post:<id>&index=<n>; index 0 is the one thumbUrl shows.
     files: postFiles(post).map((f, index) => ({ index, media: f.kind, width: f.width, height: f.height, duration: f.duration })),
+    playlists: namesOf(post.playlists, playlistNames),
   };
 }
 
@@ -93,7 +99,7 @@ export function fileIndexOf(value) {
 }
 
 /** An Instagram bookmark as Studio sees it (no file of its own, so no thumbnail). */
-export function bookmarkItem(bookmark, folderName = "") {
+export function bookmarkItem(bookmark, folderName = "", playlistNames = new Map()) {
   return {
     id: `bookmark:${bookmark._id}`,
     kind: "bookmark",
@@ -110,6 +116,7 @@ export function bookmarkItem(bookmark, folderName = "") {
     tags: [],
     savedAt: sortDateOf("bookmark", bookmark).toISOString(),
     folder: folderName || "",
+    playlists: namesOf(bookmark.playlists, playlistNames),
   };
 }
 

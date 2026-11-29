@@ -85,7 +85,7 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /* ── how to get the file ───────────────────────────────── */
 
-function ExportSteps() {
+export function ExportSteps() {
   return (
     <ol className="list-decimal pl-5 space-y-1.5 text-sm text-fg-muted text-left">
       <li>
@@ -302,7 +302,7 @@ function Tick({ state, className = "" }) {
   );
 }
 
-function BookmarkCard({ bookmark, selecting, selected, onActivate, menu }) {
+export function BookmarkCard({ bookmark, selecting, selected, onActivate, menu }) {
   return (
     <div
       role={selecting ? "checkbox" : "button"}
@@ -432,7 +432,7 @@ function FolderSection({
 /* ── the view ──────────────────────────────────────────── */
 
 /** A bookmark in the shape PostViewer shows: a link post that plays inline. */
-function asPost(bookmark) {
+export function asPost(bookmark) {
   return {
     id: bookmark.id,
     kind: "link",

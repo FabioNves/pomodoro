@@ -2,7 +2,7 @@
 
 // The installed web app's share target (site.webmanifest → share_target):
 // Android's share sheet opens /share?title=&text=&url= and the link is saved
-// as a notebook post, then the Posts view opens. Files are not taken here (a
+// as a notebook post, then Saved opens with the "Save to…" sheet. Files are not taken here (a
 // file share target needs a service worker POST handler); the phone apps
 // take files through the native share target (src/lib/platform.js).
 
@@ -11,6 +11,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import BrandLoader from "@/components/brand/BrandLoader";
 import { notebookApi } from "@/lib/notebook/client";
 import { sharedLinkPost } from "@/lib/notebook/share";
+import { openSaveTo } from "@/lib/notebook/saveTo";
 
 function SaveShare() {
   const params = useSearchParams();
@@ -30,8 +31,12 @@ function SaveShare() {
       setMessage("There was no link to save. Share a post's link to keep it in Posts.");
       return;
     }
-    notebookApi("/api/notebook/posts", { method: "POST", body: link })
-      .then(() => router.replace("/notebook?view=posts"))
+    // Saved at once; Saved opens with the "Save to…" sheet over it (title + playlists).
+    notebookApi("/api/notebook/posts", { method: "POST", body: { ...link, fromShare: true } })
+      .then(({ post }) => {
+        router.replace("/notebook?view=saved");
+        if (post) setTimeout(() => openSaveTo({ kind: "post", item: post }), 300);
+      })
       .catch((error) => setMessage(error?.message || "Could not save it to Posts."));
   }, [params, router]);
 

@@ -92,6 +92,7 @@ export function postDto(post, files = new Map()) {
     platform: post.platform || "other",
     sourceUrl: post.sourceUrl || "",
     kind: post.kind,
+    playlists: (post.playlists || []).map(String),
     url: post.file ? mediaUrl(owner, post.file) : null,
     thumbUrl: post.thumb ? mediaUrl(owner, post.thumb) : null,
     // Every file of the post (screenshots), files[0] being the one above.

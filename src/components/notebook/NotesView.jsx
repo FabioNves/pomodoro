@@ -35,7 +35,6 @@ import {
   IconViews,
   InlineInput,
   PopoverMenu,
-  Segmented,
   SubjectChip,
   relativeTime,
 } from "@/components/notebook/notebookUi";
@@ -77,9 +76,9 @@ function noteMenu(doc, ctx) {
 function NoteMeta({ doc, ctx }) {
   const path = ctx.showFolder ? folderPathLabel(ctx.folderIndex, doc.folder) : "";
   return (
-    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-fg-subtle">
+    <div className="flex items-center gap-x-2 min-w-0 overflow-hidden whitespace-nowrap text-[11px] text-fg-subtle">
       {path ? (
-        <span className="inline-flex items-center gap-1 min-w-0 max-w-[14rem]">
+        <span className="inline-flex items-center gap-1 min-w-0 max-w-[10rem]">
           <IconFolder className="w-3 h-3 shrink-0" />
           <span className="truncate">{path}</span>
         </span>
@@ -91,7 +90,6 @@ function NoteMeta({ doc, ctx }) {
           {doc.tabCount} tabs
         </span>
       ) : null}
-      <span className="tabular-nums">{doc.wordCount} words</span>
     </div>
   );
 }
@@ -99,8 +97,8 @@ function NoteMeta({ doc, ctx }) {
 function Subjects({ doc, ctx }) {
   if (!doc.subjects?.length) return null;
   return (
-    <div className="flex flex-wrap gap-1">
-      {doc.subjects.map((s) => (
+    <div className="flex gap-1 shrink-0">
+      {doc.subjects.slice(0, 2).map((s) => (
         <SubjectChip key={s} name={s} color={ctx.colorOf.get(s)} size="xs" />
       ))}
     </div>
@@ -139,7 +137,7 @@ function NoteCard({ doc, ctx }) {
           open();
         }
       }}
-      className="group text-left rounded-xl border border-edge bg-surface hover:border-edge-strong hover:shadow-md transition-all p-3.5 flex flex-col gap-2 cursor-pointer min-h-[9.5rem]"
+      className="group text-left rounded-xl border border-edge bg-surface hover:border-edge-strong hover:shadow-md transition-all px-3 py-2.5 flex flex-col gap-1 cursor-pointer"
     >
       <div className="flex items-start gap-2">
         <IconNote className="w-4 h-4 mt-0.5 shrink-0 text-primary" />
@@ -147,11 +145,13 @@ function NoteCard({ doc, ctx }) {
         {doc.pinned ? <IconPin className="w-3.5 h-3.5 mt-0.5 text-accent shrink-0" /> : null}
         <PopoverMenu label={`Options for ${doc.title}`} items={noteMenu(doc, ctx)} className={`${menuClass} -mr-1 -mt-0.5`} />
       </div>
-      <p className="text-xs text-fg-muted line-clamp-3 flex-1 break-words">
+      <p className="text-xs text-fg-muted truncate">
         {ctx.snippets.get(doc.id) || doc.preview || <span className="italic text-fg-subtle">Empty note</span>}
       </p>
-      <Subjects doc={doc} ctx={ctx} />
-      <NoteMeta doc={doc} ctx={ctx} />
+      <div className="flex items-center gap-2 min-w-0">
+        <Subjects doc={doc} ctx={ctx} />
+        <NoteMeta doc={doc} ctx={ctx} />
+      </div>
     </div>
   );
 }
@@ -170,22 +170,17 @@ function NoteRow({ doc, ctx }) {
           open();
         }
       }}
-      className="group flex items-start gap-3 rounded-xl border border-edge bg-surface hover:border-edge-strong hover:shadow-sm transition-all px-3.5 py-3 cursor-pointer"
+      className="group flex items-center gap-2.5 rounded-lg border border-edge bg-surface hover:border-edge-strong hover:shadow-sm transition-all px-3 py-2 cursor-pointer"
     >
-      <IconNote className="w-4 h-4 mt-0.5 shrink-0 text-primary" />
-      <div className="flex-1 min-w-0 space-y-1">
-        <div className="flex items-center gap-2">
-          <Title doc={doc} ctx={ctx} className="flex-1 min-w-0 text-sm font-semibold text-fg truncate" />
-          {doc.pinned ? <IconPin className="w-3.5 h-3.5 text-accent shrink-0" /> : null}
-        </div>
-        <p className="text-xs text-fg-muted line-clamp-2 break-words">
-          {ctx.snippets.get(doc.id) || doc.preview || <span className="italic text-fg-subtle">Empty note</span>}
-        </p>
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Subjects doc={doc} ctx={ctx} />
-          <NoteMeta doc={doc} ctx={ctx} />
-        </div>
+      <IconNote className="w-4 h-4 shrink-0 text-primary" />
+      <div className="flex-1 min-w-0 flex items-baseline gap-2">
+        <Title doc={doc} ctx={ctx} className="min-w-0 max-w-[60%] shrink-0 text-sm font-semibold text-fg truncate" />
+        {doc.pinned ? <IconPin className="w-3.5 h-3.5 text-accent shrink-0 self-center" /> : null}
+        <span className="flex-1 min-w-0 truncate text-xs text-fg-muted">
+          {ctx.snippets.get(doc.id) || doc.preview || ""}
+        </span>
       </div>
+      <span className="hidden sm:block shrink-0 text-[11px] text-fg-subtle">{relativeTime(doc.updatedAt)}</span>
       <PopoverMenu label={`Options for ${doc.title}`} items={noteMenu(doc, ctx)} className={`${menuClass} -mr-1`} />
     </div>
   );
@@ -207,9 +202,9 @@ function FolderCard({ folder, ctx }) {
           open();
         }
       }}
-      className="group flex items-center gap-2.5 rounded-xl border border-edge bg-surface hover:border-edge-strong hover:shadow-md transition-all px-3 py-2.5 cursor-pointer"
+      className="group flex items-center gap-2 rounded-lg border border-edge bg-surface hover:border-edge-strong hover:shadow-md transition-all px-2.5 py-2 cursor-pointer"
     >
-      <IconFolder className="w-5 h-5 text-accent shrink-0" />
+      <IconFolder className="w-4 h-4 text-accent shrink-0" />
       {renaming ? (
         <InlineInput
           value={folder.name}
@@ -222,13 +217,10 @@ function FolderCard({ folder, ctx }) {
           onCancel={() => ctx.setRenamingFolder(null)}
         />
       ) : (
-        <div className="flex-1 min-w-0">
-          <p className="text-sm font-semibold text-fg truncate">{folder.name}</p>
-          <p className="text-[11px] text-fg-subtle">
-            {count} note{count === 1 ? "" : "s"}
-            {sub ? ` · ${sub} subfolder${sub === 1 ? "" : "s"}` : ""}
-          </p>
-        </div>
+        <p className="flex-1 min-w-0 flex items-baseline gap-1.5" title={`${count} note${count === 1 ? "" : "s"}${sub ? ` · ${sub} subfolder${sub === 1 ? "" : "s"}` : ""}`}>
+          <span className="truncate text-sm font-semibold text-fg">{folder.name}</span>
+          <span className="shrink-0 text-[11px] tabular-nums text-fg-subtle">{count + sub || ""}</span>
+        </p>
       )}
       <PopoverMenu
         label={`Options for ${folder.name}`}
@@ -275,6 +267,7 @@ export default function NotesView({
   onRenameFolder,
   onDeleteFolder,
   onEditView,
+  onNewView = null,
 }) {
   const [layoutPref, setLayoutPref] = usePref("notebook:layout", "grid");
   const [sortPref, setSortPref] = usePref("notebook:sort", "updated");
@@ -371,6 +364,14 @@ export default function NotesView({
     };
   }, [searching, query, results, docs, sort, mode, subjectFilter, view, viewSubtree, folderIndex, folderId, currentFolder]);
 
+  // The top of Folders: pinned notes, then the latest ones, one tap away.
+  const recent = useMemo(() => {
+    if (mode !== "folders" || folderId || searching) return [];
+    const pinned = docs.filter((d) => d.pinned);
+    const latest = sortDocs(docs.filter((d) => !d.pinned), "updated");
+    return [...pinned, ...latest].slice(0, 8);
+  }, [mode, folderId, searching, docs]);
+
   const newNote = () => {
     if (mode === "custom" && view) return onCreateDoc(view.folder || null, view.subjects || []);
     if (mode === "notes") return onCreateDoc(null, subjectFilter ? [subjectFilter] : []);
@@ -407,81 +408,76 @@ export default function NotesView({
 
   return (
     <>
-      <div className="px-4 sm:px-5 pt-4 pb-3 border-b border-edge flex flex-col gap-3">
-        <div className="flex items-start justify-between gap-3 flex-wrap">
-          <div className="min-w-0">
+      <div className="px-4 sm:px-5 pt-3 pb-2.5 border-b border-edge flex flex-col gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <h2 className="flex-1 min-w-0 flex items-center gap-1.5 text-base font-semibold text-fg" title={subtitle}>
+            <HeaderIcon className="w-4 h-4 text-primary shrink-0" />
             {breadcrumb.length ? (
-              <nav aria-label="Folder path" className="flex items-center gap-1 text-xs text-fg-subtle mb-0.5 flex-wrap">
-                <button type="button" onClick={() => onOpenFolder(null)} className="hover:text-fg transition-colors">
+              <nav aria-label="Folder path" className="min-w-0 flex items-center gap-1">
+                <button type="button" onClick={() => onOpenFolder(null)} className="shrink-0 text-fg-subtle font-medium hover:text-fg transition-colors">
                   Folders
                 </button>
-                {breadcrumb.map((f, i) => (
+                {breadcrumb.length > 2 ? <><IconChevronRight className="w-3 h-3 shrink-0 text-fg-subtle" /><span className="shrink-0 text-fg-subtle">…</span></> : null}
+                {breadcrumb.slice(-2).map((f, i, shown) => (
                   <React.Fragment key={f.id}>
-                    <IconChevronRight className="w-3 h-3" />
-                    {i === breadcrumb.length - 1 ? (
-                      <span className="text-fg-muted">{f.name}</span>
+                    <IconChevronRight className="w-3 h-3 shrink-0 text-fg-subtle" />
+                    {i === shown.length - 1 ? (
+                      <span className="truncate">{f.name}</span>
                     ) : (
-                      <button type="button" onClick={() => onOpenFolder(f.id)} className="hover:text-fg transition-colors">
+                      <button type="button" onClick={() => onOpenFolder(f.id)} className="min-w-0 truncate text-fg-subtle font-medium hover:text-fg transition-colors">
                         {f.name}
                       </button>
                     )}
                   </React.Fragment>
                 ))}
               </nav>
-            ) : null}
-            <h2 className="flex items-center gap-2 text-lg font-semibold text-fg truncate">
-              <HeaderIcon className="w-5 h-5 text-primary shrink-0" />
+            ) : (
               <span className="truncate">{title}</span>
-            </h2>
-            <p className="text-xs text-fg-muted">{subtitle}</p>
-          </div>
-          <div className="flex items-center gap-2 flex-wrap">
-            {searching ? (
-              <ActionButton size="sm" onClick={onClearSearch}>
-                Clear search
-              </ActionButton>
-            ) : null}
-            {mode === "custom" && view && !searching ? (
-              <ActionButton size="sm" Icon={IconEdit} onClick={() => onEditView(view)}>
-                Edit view
-              </ActionButton>
-            ) : null}
-            {mode === "folders" && !searching ? (
-              <ActionButton size="sm" Icon={IconFolderPlus} onClick={newFolder}>
-                New folder
-              </ActionButton>
-            ) : null}
-            <ActionButton size="sm" tone="primary" Icon={IconNotePlus} onClick={newNote}>
-              New note
+            )}
+            <span className="shrink-0 text-xs font-normal tabular-nums text-fg-subtle">{list.length + subfolders.length || ""}</span>
+          </h2>
+          {searching ? (
+            <ActionButton size="sm" onClick={onClearSearch}>
+              Clear
             </ActionButton>
-            {!view ? (
-              <>
-                <Segmented
-                  label="Sort"
-                  value={sort}
-                  onChange={setSortPref}
-                  options={SORTS.map((s) => ({ value: s.value, label: s.label }))}
-                />
-                <Segmented
-                  label="Layout"
-                  value={layout}
-                  onChange={setLayoutPref}
-                  options={[
-                    { value: "grid", label: "Grid", Icon: IconGrid },
-                    { value: "list", label: "List", Icon: IconList },
-                  ]}
-                />
-              </>
-            ) : null}
-          </div>
+          ) : null}
+          {!view ? (
+            <PopoverMenu
+              label="Sort and layout"
+              trigger={layout === "grid" ? <IconGrid className="w-4 h-4" /> : <IconList className="w-4 h-4" />}
+              className="p-1.5 rounded-lg text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors"
+              items={[
+                ...SORTS.map((o) => ({ label: `${sort === o.value ? "✓ " : ""}Sort: ${o.label}`, onClick: () => setSortPref(o.value) })),
+                { label: `${layout === "grid" ? "✓ " : ""}Cards`, Icon: IconGrid, onClick: () => setLayoutPref("grid") },
+                { label: `${layout === "list" ? "✓ " : ""}Rows`, Icon: IconList, onClick: () => setLayoutPref("list") },
+              ]}
+            />
+          ) : null}
+          {mode === "custom" && view && !searching ? (
+            <PopoverMenu
+              label={`Options for ${view.name}`}
+              items={[{ label: "Edit view", Icon: IconEdit, onClick: () => onEditView(view) }]}
+            />
+          ) : null}
+          <PopoverMenu
+            label="New"
+            align="end"
+            trigger={<span className="inline-flex items-center gap-1"><IconNotePlus className="w-4 h-4" />New</span>}
+            className="shrink-0 inline-flex items-center px-2.5 py-1.5 rounded-lg bg-primary text-primary-fg text-xs font-semibold hover:opacity-90 transition-opacity"
+            items={[
+              { label: "New note", Icon: IconNotePlus, onClick: newNote },
+              mode === "folders" && !searching ? { label: "New folder", Icon: IconFolderPlus, onClick: newFolder } : null,
+              onNewView ? { label: "New view", Icon: IconViews, onClick: onNewView } : null,
+            ]}
+          />
         </div>
 
         {mode === "notes" && !searching && settings.subjects.length ? (
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] -mx-0.5 px-0.5">
             <button
               type="button"
               onClick={() => onSubjectFilter(null)}
-              className={`px-2.5 py-1 rounded-full border text-xs font-medium transition-colors ${
+              className={`shrink-0 px-2.5 py-1 rounded-full border text-xs font-medium transition-colors ${
                 !subjectFilter ? "bg-primary-soft border-primary/40 text-primary" : "bg-surface-2 border-edge text-fg-muted hover:text-fg"
               }`}
             >
@@ -500,7 +496,7 @@ export default function NotesView({
         ) : null}
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-5 [scrollbar-width:thin]">
+      <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-4 space-y-3 [scrollbar-width:thin]">
         {mode === "folders" && folderId && !currentFolder && !searching ? (
           <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-warning/40 bg-warning-soft text-warning text-sm">
             <span>This folder no longer exists.</span>
@@ -510,10 +506,27 @@ export default function NotesView({
           </div>
         ) : null}
 
+        {recent.length ? (
+          <section aria-label="Pinned and recent notes">
+            <div className="flex gap-2 overflow-x-auto [scrollbar-width:none] -mx-1 px-1">
+              {recent.map((doc) => (
+                <button
+                  key={doc.id}
+                  type="button"
+                  onClick={() => onOpenDoc(doc.id)}
+                  className="shrink-0 inline-flex items-center gap-1.5 max-w-[11rem] px-2.5 py-1 rounded-full border border-edge bg-surface text-xs text-fg hover:border-edge-strong transition-colors"
+                >
+                  {doc.pinned ? <IconPin className="w-3.5 h-3.5 text-accent shrink-0" /> : <IconNote className="w-3.5 h-3.5 text-fg-subtle shrink-0" />}
+                  <span className="truncate">{doc.title || "Untitled"}</span>
+                </button>
+              ))}
+            </div>
+          </section>
+        ) : null}
+
         {subfolders.length ? (
-          <section className="space-y-2">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-fg-subtle">Folders</p>
-            <div className="grid gap-2 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">
+          <section aria-label="Folders">
+            <div className="grid gap-1.5 grid-cols-2 sm:grid-cols-3 xl:grid-cols-4">
               {subfolders.map((folder) => (
                 <FolderCard key={folder.id} folder={folder} ctx={ctx} />
               ))}
@@ -522,18 +535,15 @@ export default function NotesView({
         ) : null}
 
         {list.length ? (
-          <section className="space-y-2">
-            {subfolders.length ? (
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-fg-subtle">Notes</p>
-            ) : null}
+          <section aria-label="Notes">
             {layout === "grid" ? (
-              <div className="grid gap-3 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">
+              <div className="grid gap-2 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">
                 {list.map((doc) => (
                   <NoteCard key={doc.id} doc={doc} ctx={ctx} />
                 ))}
               </div>
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 {list.map((doc) => (
                   <NoteRow key={doc.id} doc={doc} ctx={ctx} />
                 ))}

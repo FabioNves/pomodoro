@@ -14,7 +14,7 @@ export const SHARE_MAX_FILES = MAX_POST_FILES;
 
 /**
  * @param {{ title?: string, texts?: string[], url?: string, files?: File[] }} share
- * @returns {Promise<{ saved: number, files: number, skipped: number }>}
+ * @returns {Promise<{ saved: number, files: number, skipped: number, post: object }>}
  */
 export async function saveShare({ title = "", texts = [], url = "", files = [] }) {
   const link = sharedLinkPost({ title, texts, url });
@@ -23,11 +23,11 @@ export async function saveShare({ title = "", texts = [], url = "", files = [] }
   const unsupported = files.length - media.length;
   if (!plan) throw new Error(unsupported ? "Only images, videos and links can be saved to Posts." : "Nothing to save: share a link, an image or a video.");
 
-  if (plan.media.length) {
-    // No shared title: the post is named after its first file, as a dropped file is.
-    await uploadPostFiles(plan.media, { fields: { ...plan.fields, title: plan.fields.title || undefined } });
-  } else {
-    await notebookApi("/api/notebook/posts", { method: "POST", body: link });
-  }
-  return { saved: 1, files: plan.media.length, skipped: unsupported + plan.skipped };
+  // Saved at once (nothing is lost if the app is closed); the "Save to…"
+  // sheet then fixes the title and picks playlists. Without a title the server
+  // fills one in from the link, or the post is named after its first file.
+  const { post } = plan.media.length
+    ? await uploadPostFiles(plan.media, { fields: { ...plan.fields, fromShare: true } })
+    : await notebookApi("/api/notebook/posts", { method: "POST", body: { ...link, fromShare: true } });
+  return { saved: 1, files: plan.media.length, skipped: unsupported + plan.skipped, post };
 }

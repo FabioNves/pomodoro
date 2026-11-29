@@ -39,11 +39,14 @@ const notebookPostSchema = new mongoose.Schema(
     },
     tags: { type: [String], default: [] },
     pinned: { type: Boolean, default: false },
+    // NotebookPlaylist ids: a post can be in several playlists.
+    playlists: { type: [mongoose.Schema.Types.ObjectId], default: [] },
   },
   { timestamps: true },
 );
 
 notebookPostSchema.index({ user: 1, createdAt: -1 });
+notebookPostSchema.index({ user: 1, playlists: 1 });
 // Answers "does a post already use this upload?" without a collection scan.
 notebookPostSchema.index({ user: 1, file: 1 });
 notebookPostSchema.index({ user: 1, thumb: 1 });

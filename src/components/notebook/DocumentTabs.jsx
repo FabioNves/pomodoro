@@ -22,6 +22,43 @@ import {
   PopoverMenu,
 } from "@/components/notebook/notebookUi";
 
+/** A tab's menu (rename, add subtab, reorder, nest, un-nest, delete): the outline and the phone's strip share it. */
+export function tabMenuItems(tabs, tab, { onRename, onAdd, onMove, onDelete }) {
+  const siblings = tabChildren(tabs, tab.parent);
+  const index = siblings.findIndex((s) => s.id === tab.id);
+  const previous = index > 0 ? siblings[index - 1] : null;
+  const parent = tab.parent ? tabs.find((t) => t.id === tab.parent) : null;
+  const parentSiblings = parent ? tabChildren(tabs, parent.parent) : [];
+  const parentIndex = parent ? parentSiblings.findIndex((s) => s.id === parent.id) : -1;
+  const canNest = tab.depth < MAX_TAB_LEVELS - 1;
+  return [
+    { label: "Rename", Icon: IconEdit, onClick: onRename },
+    { label: "Add subtab", Icon: IconPlus, disabled: !canNest, onClick: () => onAdd(tab.id) },
+    { divider: true },
+    { label: "Move up", Icon: IconArrowUp, disabled: index <= 0, onClick: () => onMove(tab.id, { order: index - 1 }) },
+    {
+      label: "Move down",
+      Icon: IconArrowDown,
+      disabled: index >= siblings.length - 1,
+      onClick: () => onMove(tab.id, { order: index + 1 }),
+    },
+    {
+      label: "Nest under previous tab",
+      Icon: IconIndent,
+      disabled: !previous || !canNest,
+      onClick: () => previous && onMove(tab.id, { parent: previous.id }),
+    },
+    {
+      label: "Move out one level",
+      Icon: IconOutdent,
+      disabled: !parent,
+      onClick: () => parent && onMove(tab.id, { parent: parent.parent || null, order: parentIndex + 1 }),
+    },
+    { divider: true },
+    { label: "Delete tab", Icon: IconTrash, danger: true, disabled: tabs.length <= 1, onClick: () => onDelete(tab) },
+  ];
+}
+
 export default function DocumentTabs({ tabs, activeTabId, onSelect, onAdd, onRename, onMove, onDelete, onClose = null, className = "" }) {
   const [collapsed, setCollapsed] = useState(() => new Set());
   const [renaming, setRenaming] = useState(null);
@@ -46,41 +83,7 @@ export default function DocumentTabs({ tabs, activeTabId, onSelect, onAdd, onRen
       return next;
     });
 
-  const menuFor = (tab) => {
-    const siblings = tabChildren(tabs, tab.parent);
-    const index = siblings.findIndex((s) => s.id === tab.id);
-    const previous = index > 0 ? siblings[index - 1] : null;
-    const parent = tab.parent ? tabs.find((t) => t.id === tab.parent) : null;
-    const parentSiblings = parent ? tabChildren(tabs, parent.parent) : [];
-    const parentIndex = parent ? parentSiblings.findIndex((s) => s.id === parent.id) : -1;
-    const canNest = tab.depth < MAX_TAB_LEVELS - 1;
-    return [
-      { label: "Rename", Icon: IconEdit, onClick: () => setRenaming(tab.id) },
-      { label: "Add subtab", Icon: IconPlus, disabled: !canNest, onClick: () => onAdd(tab.id) },
-      { divider: true },
-      { label: "Move up", Icon: IconArrowUp, disabled: index <= 0, onClick: () => onMove(tab.id, { order: index - 1 }) },
-      {
-        label: "Move down",
-        Icon: IconArrowDown,
-        disabled: index >= siblings.length - 1,
-        onClick: () => onMove(tab.id, { order: index + 1 }),
-      },
-      {
-        label: "Nest under previous tab",
-        Icon: IconIndent,
-        disabled: !previous || !canNest,
-        onClick: () => previous && onMove(tab.id, { parent: previous.id }),
-      },
-      {
-        label: "Move out one level",
-        Icon: IconOutdent,
-        disabled: !parent,
-        onClick: () => parent && onMove(tab.id, { parent: parent.parent || null, order: parentIndex + 1 }),
-      },
-      { divider: true },
-      { label: "Delete tab", Icon: IconTrash, danger: true, disabled: tabs.length <= 1, onClick: () => onDelete(tab) },
-    ];
-  };
+  const menuFor = (tab) => tabMenuItems(tabs, tab, { onRename: () => setRenaming(tab.id), onAdd, onMove, onDelete });
 
   return (
     <div className={`flex flex-col min-h-0 ${className}`}>

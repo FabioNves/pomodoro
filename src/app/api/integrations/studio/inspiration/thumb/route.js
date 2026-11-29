@@ -1,16 +1,15 @@
-import { requireIntegrationKey, postMediaResponse } from "@/lib/integrations/server";
-import { INTEGRATIONS } from "@/lib/integrations/keys";
+import { requireStudioHub, postMediaResponse } from "@/lib/integrations/server";
 import { fileIndexOf, postIdOf } from "@/lib/integrations/studioItems";
 import { jsonError } from "@/utils/apiValidation";
 
 // GET /api/integrations/studio/inspiration/thumb?id=post:<id>&index=<n>   (n defaults to 0)
 // A saved post's thumbnail (or the image itself when it has none), for Studio's cards.
-// Auth: the user's Movez Studio key. Bookmarks have no file: 404.
+// Auth: the Movez hub service token (requireStudioHub). Bookmarks have no file: 404.
 
 export const maxDuration = 120;
 
 export async function GET(req) {
-  const auth = await requireIntegrationKey(req, { scope: INTEGRATIONS["movez-studio"].scope, feature: "notebook" });
+  const auth = await requireStudioHub(req, { feature: "notebook" });
   if (!auth.ok) return auth.response;
   const params = new URL(req.url).searchParams;
   const id = params.get("id");
