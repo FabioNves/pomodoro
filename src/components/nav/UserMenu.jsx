@@ -49,6 +49,15 @@ function IconLogout({ className = "w-4 h-4" }) {
   );
 }
 
+function IconReload({ className = "w-4 h-4" }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M20 7v5h-5" />
+      <path d="M20 12a8 8 0 10-2.3 5.7M20 7v5l-5-5" />
+    </svg>
+  );
+}
+
 function IconChevron({ className = "w-3 h-3" }) {
   return (
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
@@ -215,6 +224,16 @@ export default function UserMenu({ user, onLogout, showPricing = false }) {
           ) : null}
 
           <div className="mt-1 pt-1 border-t border-edge">
+            <Item
+              Icon={IconReload}
+              hint="Refresh changes from your other devices"
+              onClick={() => {
+                setOpen(false);
+                window.location.reload();
+              }}
+            >
+              Reload app
+            </Item>
             <Item
               Icon={IconLogout}
               tone="danger"
