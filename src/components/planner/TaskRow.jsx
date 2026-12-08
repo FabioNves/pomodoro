@@ -8,6 +8,7 @@ import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { getMondayOf } from "@/utils/timeUtils";
 import { formatDateRange, isInvalidRange } from "@/lib/milestones";
+import { useTaskDetails } from "@/components/planner/TaskDetails";
 
 export function IconChevron({ open, className = "" }) {
   return (
@@ -216,6 +217,8 @@ export function TaskRow({
   const [showMilestonePicker, setShowMilestonePicker] = useState(false);
   const [showRename, setShowRename] = useState(false);
   const [renameDraft, setRenameDraft] = useState("");
+  const details = useTaskDetails();
+  const hover = details && !menuOpen ? details.bind(task) : {};
 
   const milestoneId = task.milestone
     ? String(task.milestone?._id || task.milestone)
@@ -254,7 +257,10 @@ export function TaskRow({
           depth > 0 ? "ml-5" : ""
         } ${canDrag ? "cursor-grab active:cursor-grabbing" : ""}`}
         draggable={canDrag}
+        onMouseEnter={hover.onMouseEnter}
+        onMouseLeave={hover.onMouseLeave}
         onDragStart={(e) => {
+          hover.onDragStart?.();
           if (!canDrag) return;
           e.dataTransfer.effectAllowed = "move";
           e.dataTransfer.setData("text/plain", String(task._id));
@@ -287,15 +293,27 @@ export function TaskRow({
         </div>
 
         <div className="flex-1 min-w-0">
-          <div
-            className={`text-sm leading-5 break-words ${
-              task.completed
-                ? "text-fg-subtle line-through"
-                : "text-fg"
-            }`}
-          >
-            {task.title}
-          </div>
+          {details ? (
+            <button
+              type="button"
+              onClick={() => details.open(task)}
+              className={`block w-full text-left text-sm leading-5 break-words hover:text-primary ${
+                task.completed ? "text-fg-subtle line-through" : "text-fg"
+              }`}
+            >
+              {task.title}
+            </button>
+          ) : (
+            <div
+              className={`text-sm leading-5 break-words ${
+                task.completed
+                  ? "text-fg-subtle line-through"
+                  : "text-fg"
+              }`}
+            >
+              {task.title}
+            </div>
+          )}
           {milestoneName || hasRange ? (
             <div className="text-[11px] text-fg-subtle truncate">
               {[milestoneName, rangeDisplay].filter(Boolean).join(" · ")}

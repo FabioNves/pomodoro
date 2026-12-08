@@ -40,6 +40,8 @@ export default function ModalShell({
   headerRight = null,
   bodyClassName = "",
   closeOnBackdrop = true,
+  // Layer; the floating notebook (z-65) needs its dialogs above it.
+  zClass = "z-50",
 }) {
   useEffect(() => {
     if (!open) return;
@@ -57,7 +59,7 @@ export default function ModalShell({
       {open ? (
         <motion.div
           key="modal-shell"
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/40"
+          className={`fixed inset-0 ${zClass} flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/40`}
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}

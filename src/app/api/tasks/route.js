@@ -45,6 +45,7 @@ const createTaskSchema = z.object({
 const patchTaskSchema = z.object({
   id: objectIdSchema,
   title: z.string().trim().min(1).max(200).optional(),
+  notes: z.string().max(4000).optional(),
   completed: z.boolean().optional(),
   // null moves the task to "Unassigned"; subtasks follow their parent.
   milestoneId: objectIdSchema.nullable().optional(),
@@ -198,6 +199,7 @@ export async function PATCH(req) {
       ...(has("startDate") ? { startDate: toDate(startDate) } : {}),
       ...(has("endDate") ? { endDate: toDate(endDate) } : {}),
       ...(title !== undefined ? { title } : {}),
+      ...(has("notes") ? { notes: body.data.notes } : {}),
     };
 
     await connectToDB();

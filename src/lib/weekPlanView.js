@@ -55,6 +55,7 @@ export function originDayAfterMove(task, fromDay, toDay) {
 export function occurrencesHandled(days = [], occursOn = null) {
   const handled = new Set();
   for (const day of days || []) {
+    for (const routine of day?.deferredRoutineTasks || []) handled.add(occurrenceKey(idOf(routine), day.dayOfWeek));
     for (const task of day?.tasks || []) {
       const rt = idOf(task.routineTask);
       if (!rt) continue;

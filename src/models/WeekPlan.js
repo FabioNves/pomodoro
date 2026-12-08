@@ -35,6 +35,9 @@ const weekDaySchema = new mongoose.Schema(
   {
     dayOfWeek: { type: Number, required: true, min: 0, max: 6 },
     tasks: [weekTaskSchema],
+    // Occurrences carried to a different week during a planning review.
+    // They must not be generated again in their original day.
+    deferredRoutineTasks: [{ type: mongoose.Schema.Types.ObjectId, ref: "RoutineTask" }],
   },
   { _id: false },
 );

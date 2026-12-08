@@ -39,11 +39,18 @@ import SuggestDialog from "@/components/planner/SuggestDialog";
 import ProjectPageView from "@/components/planner/ProjectPageView";
 import TimelineView from "@/components/planner/TimelineView";
 import TasksPanel from "@/components/planner/TasksPanel";
+import GoalsPanel from "@/components/goals/GoalsPanel";
+import { TaskDetailsProvider } from "@/components/planner/TaskDetails";
 import { compareMilestones, idOf } from "@/lib/milestones";
 import { originDayAfterMove } from "@/lib/weekPlanView";
 import { LockedScreen } from "@/components/access/Gate";
 import { useAccess } from "@/lib/access/client";
 import BrandLoader from "@/components/brand/BrandLoader";
+import GoalsPage, { GoalEditor, ReviewTasks, newGoal } from "@/components/goals/GoalsPage";
+import PlanningReviewDialog from "@/components/goals/PlanningReviewDialog";
+import GoalSummary from "@/components/goals/GoalSummary";
+import { useGoals } from "@/hooks/useGoals";
+import { compareGoals, goalInPeriod, periodStart, reviewsOn, shiftDate } from "@/lib/goals.mjs";
 
 /* ╔══════════════════════════════════════════════════════╗
    ║  Shared icons                                        ║
@@ -1058,6 +1065,8 @@ function EditHabitModal({ habit, onSave, onCancel }) {
    ╚══════════════════════════════════════════════════════╝ */
 
 function EditWeekModal({ weekPlan, projects, onSave, onCancel }) {
+  const { settings, update } = useWeekSettings();
+  const [calendarDays, setCalendarDays] = useState(settings.calendarDays);
   const [selectedProjects, setSelectedProjects] = useState(
     (weekPlan.projects || []).map(String),
   );
@@ -1068,6 +1077,7 @@ function EditWeekModal({ weekPlan, projects, onSave, onCancel }) {
     );
 
   const handleSubmit = () => {
+    update({ calendarDays });
     onSave({ projects: selectedProjects });
   };
 
@@ -1093,6 +1103,15 @@ function EditWeekModal({ weekPlan, projects, onSave, onCancel }) {
           Choose which projects appear in this week.
         </p>
         <div className="space-y-3">
+          <label className="block text-xs text-fg-subtle">
+            Calendar view
+            <select value={calendarDays} onChange={(e) => setCalendarDays(e.target.value === "auto" ? "auto" : Number(e.target.value))} className="mt-1 block w-full rounded-lg border border-edge bg-surface p-2 text-sm text-fg">
+              <option value="auto">Automatic (1 day on mobile, full on desktop)</option>
+              <option value="1">1 day</option>
+              <option value="3">3 days</option>
+              <option value="7">Full view</option>
+            </select>
+          </label>
           <div>
             <label className="text-xs text-fg-subtle mb-1 block">
               Projects
@@ -1148,6 +1167,7 @@ function EditWeekModal({ weekPlan, projects, onSave, onCancel }) {
 // the model behind it is still RoutineTask.
 const TABS = [
   { key: "tasks", label: "Tasks" },
+  { key: "goals", label: "Goals" },
   { key: "calendar", label: "Calendar" },
   { key: "schedule", label: "Schedule" },
   { key: "routines", label: "Routines" },
@@ -1208,12 +1228,14 @@ function PlannerPageInner() {
 
   // Calendar + Tasks side by side: ?tab=calendar&view=split. The tasks
   // column only exists on screens wide enough for both (lg and up).
+  // ?view=goals puts the Goals column there instead.
   const calendarSplit = activeTab === "calendar" && viewParam === "split";
+  const calendarGoals = activeTab === "calendar" && viewParam === "goals";
   const setCalendarSplit = useCallback(
     (on) => {
       const params = new URLSearchParams(searchParams.toString());
       params.set("tab", "calendar");
-      if (on) params.set("view", "split");
+      if (on) params.set("view", on === "goals" ? "goals" : "split");
       else params.delete("view");
       router.replace(`/planner?${params.toString()}`, { scroll: false });
     },
@@ -1253,6 +1275,11 @@ function PlannerPageInner() {
   // Which day a week starts on (Settings); planner weeks follow it.
   const { settings: weekSettings } = useWeekSettings();
   const weekStartsOn = weekSettings.weekStartsOn;
+  const goalStore = useGoals();
+  const [goalEditor, setGoalEditor] = useState(null);
+  const [goalSummaryId, setGoalSummaryId] = useState(null);
+  const summaryGoal = goalStore.goals.find((goal) => goal._id === goalSummaryId);
+  const [planningReview, setPlanningReview] = useState(null);
   // Track first successful fetch so we can distinguish "not loaded" from "empty".
   const projectsLoadedRef = useRef(false);
   const weekPlansLoadedRef = useRef(false);
@@ -1461,9 +1488,15 @@ function PlannerPageInner() {
 
   const selectedWeekPlan = combinedWeekPlans(weekPlans).find((w) => w._sourcePlans.some((p) => p._id === selectedWeekPlanId));
 
-  // Fetch routine tasks for linked projects when week plan changes
+  // Cycles of every project, not only the ones linked to the week plan: a
+  // week made from the sidebar links none, and its calendar then showed no
+  // cycles at all.
+  const cycleProjectIds = useMemo(
+    () => [...new Set([...projects.map((p) => String(p._id)), ...(selectedWeekPlan?.projects || []).map(String)])],
+    [projects, selectedWeekPlan?.projects],
+  );
   useEffect(() => {
-    if (!selectedWeekPlan?.projects?.length) {
+    if (!cycleProjectIds.length) {
       setRoutineTasksByProject({});
       setColumnsByProject({});
       return;
@@ -1472,7 +1505,7 @@ function PlannerPageInner() {
       const taskResults = {};
       const colResults = {};
       await Promise.all(
-        selectedWeekPlan.projects.map(async (pid) => {
+        cycleProjectIds.map(async (pid) => {
           try {
             const [t, c] = await Promise.all([
               apiJson(`/api/routine-tasks?projectId=${pid}`),
@@ -1491,7 +1524,7 @@ function PlannerPageInner() {
       }
     };
     fetchRoutineTasks();
-  }, [selectedWeekPlan?.projects?.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [cycleProjectIds.join(",")]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const allRoutineTasks = useMemo(
     () => Object.values(routineTasksByProject).flat(),
@@ -3286,6 +3319,25 @@ function PlannerPageInner() {
     </div>
   );
 
+  const openGoalCalendar = async (date) => {
+    const plan = await createWeekFor(periodStart(date, "week", weekStartsOn));
+    if (plan) setTab("calendar");
+    else window.alert("Could not open this calendar week. Please try again.");
+  };
+
+  const renderPlanningDay = (day) => {
+    if (!selectedWeekPlan || goalStore.error || goalStore.loading) return null;
+    const date = shiftDate(selectedWeekPlan.weekStart, day);
+    const cadences = reviewsOn(date);
+    return cadences.length ? <ReviewTasks date={date} cadences={cadences} reviews={goalStore.reviews} onOpen={setPlanningReview} onToggleDone={(data) => goalStore.markReviewDone({ ...data, weekStartsOn })} /> : null;
+  };
+
+  const renderWeekGoals = () => {
+    if (!selectedWeekPlan || goalStore.error) return null;
+    const goals = goalStore.goals.filter((g) => goalInPeriod(g, selectedWeekPlan.weekStart, "week", weekStartsOn)).sort(compareGoals);
+    return <div className="flex shrink-0 items-center gap-2 overflow-x-auto py-2 mb-1 text-xs" aria-label="Goals for this calendar week"><span className="font-semibold text-fg-muted whitespace-nowrap">Weekly goals</span>{goals.map((goal, index) => <button key={goal._id} onClick={() => setGoalSummaryId(goal._id)} className={`shrink-0 max-w-64 inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border border-edge ${goal.completed ? "text-success bg-success-soft" : "text-primary bg-primary-soft"}`}>{goal.completed ? <span aria-hidden="true">✓</span> : <span className={`w-2 h-2 rounded-full shrink-0 ${({ 1: "bg-red-500", 2: "bg-amber-500", 3: "bg-sky-500" })[goal.priority] || "bg-amber-500"}`} aria-label={`${({ 1: "High", 2: "Medium", 3: "Low" })[goal.priority] || "Medium"} priority`} />}<span className="truncate">{index + 1}. {goal.outcome}</span></button>)}<button disabled={goalStore.loading} onClick={() => setGoalEditor(newGoal(selectedWeekPlan.weekStart, "week"))} className="shrink-0 text-primary">+ Goal</button></div>;
+  };
+
   const renderScheduleMain = (view = "list") => (
     <div
       className={
@@ -3340,6 +3392,8 @@ function PlannerPageInner() {
             </button>
           ) : null}
           <WeeklyRoutine
+            planningDay={renderPlanningDay}
+            weekGoals={renderWeekGoals()}
             view={view}
             onOpenSidebar={
               view === "calendar" ? () => setMobileSidebarOpen(true) : undefined
@@ -3358,6 +3412,8 @@ function PlannerPageInner() {
             onEditWeek={(wp) => setEditingWeekPlan(wp)}
             split={view === "calendar" ? calendarSplit : undefined}
             onToggleSplit={view === "calendar" ? () => setCalendarSplit(!calendarSplit) : undefined}
+            goalsOpen={view === "calendar" ? calendarGoals : undefined}
+            onToggleGoals={view === "calendar" ? () => setCalendarSplit(calendarGoals ? false : "goals") : undefined}
           />
         </div>
         {view === "calendar" && calendarSplit ? (
@@ -3369,6 +3425,21 @@ function PlannerPageInner() {
               onAddTask={addTask}
               onToggleTask={toggleTask}
               onAddToDay={addWeekTask}
+              onDeleteTask={deleteTask}
+              onClose={() => setCalendarSplit(false)}
+            />
+          </div>
+        ) : null}
+        {view === "calendar" && calendarGoals ? (
+          <div className="hidden lg:block w-[300px] xl:w-[340px] shrink-0 min-h-0">
+            <GoalsPanel
+              goals={goalStore.goals}
+              weekStart={selectedWeekPlan.weekStart}
+              weekStartsOn={weekStartsOn}
+              loading={goalStore.loading}
+              onOpen={(goal) => setGoalSummaryId(goal._id)}
+              onToggle={(goal) => goalStore.save({ id: goal._id, completed: !goal.completed }).catch((e) => window.alert(e.message))}
+              onAdd={(start, cadence) => setGoalEditor(newGoal(start, cadence))}
               onClose={() => setCalendarSplit(false)}
             />
           </div>
@@ -3398,6 +3469,8 @@ function PlannerPageInner() {
 
   const sectionBody = tabLocked
     ? null
+    : activeTab === "goals"
+      ? <div className="p-3 text-xs text-fg-muted">Plan your year, shape your months, and choose what matters each week. Weekly goals appear in the matching calendar week.</div>
     : activeTab === "tasks"
       ? renderTasksSidebar()
       : activeTab === "routines"
@@ -3408,13 +3481,15 @@ function PlannerPageInner() {
   // The sections are always there, even where the tab itself is locked.
   const sidebar = withSections(sectionBody);
 
-  const TAB_TITLES = { tasks: "Planner", calendar: "Calendar", schedule: "Schedule", routines: "Routines" };
+  const TAB_TITLES = { goals: "Goals", tasks: "Planner", calendar: "Calendar", schedule: "Schedule", routines: "Routines" };
   const main = tabLocked
     ? (
         <div className="h-full overflow-y-auto pt-4">
           <LockedScreen feature={tabFeature} title={TAB_TITLES[activeTab] || "Planner"} />
         </div>
       )
+    : activeTab === "goals"
+      ? <GoalsPage store={goalStore} weekStartsOn={weekStartsOn} onEdit={setGoalEditor} onOpen={(goal) => setGoalSummaryId(goal._id)} onReview={setPlanningReview} onCalendar={openGoalCalendar} />
     : activeTab === "tasks"
       ? renderTasksMain()
       : activeTab === "routines"
@@ -3423,7 +3498,24 @@ function PlannerPageInner() {
           ? renderScheduleMain("calendar")
           : renderScheduleMain("list");
 
+  // The task window and hover card save through here (title, notes,
+  // dates, milestone). A new date goes through setTaskScheduledDate so it
+  // still moves the task to Later when it falls outside this week.
+  const updateTaskDetails = async (task, patch) => {
+    const { scheduledDate, ...rest } = patch;
+    if (Object.keys(rest).length) {
+      const updated = await apiJson("/api/tasks", {
+        method: "PATCH",
+        body: JSON.stringify({ id: task._id, ...rest }),
+      });
+      if (mountedRef.current) setTasks((prev) => prev.map((t) => (t._id === updated._id ? updated : t)));
+      if ("milestoneId" in rest) refreshTasks();
+    }
+    if ("scheduledDate" in patch) await setTaskScheduledDate(task, scheduledDate);
+  };
+
   return (
+    <TaskDetailsProvider projects={projects} milestones={milestones} tasks={tasks} onUpdate={updateTaskDetails}>
     <div className="w-screen flex-1 transition-colors duration-300">
       <Navbar user={user} onLogout={handleLogout} />
 
@@ -3502,6 +3594,9 @@ function PlannerPageInner() {
       </AnimatePresence>
 
       {/* Modals — root-mounted so they survive tab switches */}
+      {summaryGoal && <GoalSummary goal={summaryGoal} weekStartsOn={weekStartsOn} onClose={() => setGoalSummaryId(null)} onEdit={(goal) => { setGoalSummaryId(null); setGoalEditor(goal); }} />}
+      {goalEditor && <GoalEditor key={goalEditor._id || `${goalEditor.cadence}:${goalEditor.periodStart}`} initial={goalEditor} weekStartsOn={weekStartsOn} onSave={goalStore.save} onDelete={goalStore.remove} onClose={() => setGoalEditor(null)} />}
+      {planningReview && <PlanningReviewDialog key={`${planningReview.cadence}:${planningReview.date}`} review={planningReview} store={goalStore} tasks={tasks} weekPlans={weekPlans} projects={projects} weekStartsOn={weekStartsOn} onClose={() => setPlanningReview(null)} onRefresh={() => Promise.all([refreshTasks(), refreshWeekPlans()])} onCalendar={openGoalCalendar} />}
       <ProjectManageModal
         open={Boolean(manage)}
         project={
@@ -3580,6 +3675,7 @@ function PlannerPageInner() {
         ) : null}
       </AnimatePresence>
     </div>
+    </TaskDetailsProvider>
   );
 }
 

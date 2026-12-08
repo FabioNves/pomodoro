@@ -34,6 +34,10 @@ import {
   useNotesPeek,
 } from "./WeekPlanShared";
 import AddTaskPopover from "./AddTaskDialog";
+import TimeBlockDialog from "./TimeBlockDialog";
+import ModalShell from "@/components/planner/ModalShell";
+import { useTimeBlocks } from "@/hooks/useTimeBlocks";
+import { shiftBlockDate, timeBlockSegments } from "@/lib/timeBlocks.mjs";
 import { endExternalDrag, externalDrag, isExternalTaskDrag } from "@/lib/plannerDrag";
 import { dayShortName, weekDates, weekDayLabels } from "@/utils/timeUtils";
 import { useWeekSettings } from "@/hooks/useWeekSettings";
@@ -54,7 +58,7 @@ const RESIZE_REACH_PX = 4; // a resize edge also grabs this far outside the bloc
 
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const snapTo = (m) => Math.round(m / SNAP) * SNAP;
-const floorTo = (m) => Math.floor(m / SNAP) * SNAP;
+const floorTo = (m) => Math.floor(m / 30) * 30;
 const yToMinute = (y) => (y / HOUR_PX) * 60;
 const minuteToY = (m) => (m / 60) * HOUR_PX;
 
@@ -178,10 +182,24 @@ export default function WeekCalendar({
   onUpdateTask,
   onMoveTask,
   onUpdateDatedTask,
+  planningDay,
   // Which day columns to render (0 = Monday). The dashboard shows just today.
   visibleDays = [0, 1, 2, 3, 4, 5, 6],
   compact = false,
 }) {
+  const timeBlocks = useTimeBlocks();
+  const [blockEditor, setBlockEditor] = useState(null);
+  const [manageBlocks, setManageBlocks] = useState(false);
+  const blockDays = useMemo(() => timeBlockSegments(timeBlocks.blocks, weekPlan?.weekStart), [timeBlocks.blocks, weekPlan?.weekStart]);
+  const addTimeBlock = (day, start = 540, duration = 60) => {
+    setSelection(null);
+    setAddingStripDay(null);
+    setBlockEditor({ date: shiftBlockDate(weekPlan.weekStart, day), startMinute: start, durationMinutes: duration });
+  };
+  const editTimeBlock = (block) => {
+    setManageBlocks(false);
+    setBlockEditor({ block, date: block.startDate });
+  };
   const scrollRef = useRef(null);
   const colRefs = useRef([]);
 
@@ -520,7 +538,7 @@ export default function WeekCalendar({
 
   const handleColumnMouseDown = (e, dayIdx) => {
     if (e.button !== 0) return;
-    if (e.target.closest("[data-block]")) return;
+    if (e.target.closest("[data-block], [data-time-block]")) return;
     const col = colRefs.current[dayIdx];
     if (!col) return;
     e.preventDefault();
@@ -563,7 +581,7 @@ export default function WeekCalendar({
         let { start, end } = cur;
         if (!s.moved) {
           start = s.anchor;
-          end = Math.min(DAY_MINUTES, start + CLICK_BLOCK);
+          end = start + CLICK_BLOCK;
         }
         return { day: s.day, start, end, done: true };
       });
@@ -788,6 +806,9 @@ export default function WeekCalendar({
     const top = minuteToY(start);
     const height = Math.max(minuteToY(end - start), 18);
     const showTime = height >= 34;
+    // An hour or more: the title wraps onto as many lines as the block holds
+    // (11px text at leading-tight is ~14px a line; the time row takes one).
+    const titleLines = height >= HOUR_PX ? Math.max(1, Math.floor((height - 6 - (showTime ? 14 : 0)) / 14)) : 1;
     const isResizing = resizing && String(resizing.taskId) === String(task._id);
     const resizable = !task.completed && (!task._virtual || (task._dated && !!onUpdateDatedTask));
     // How far into the block each edge grabs; short blocks keep most of
@@ -799,6 +820,24 @@ export default function WeekCalendar({
     // Resize edges work on the whole task: the start is only on the first
     // part (the top of the continuation is midnight), the end on both.
     const resizeArgs = [task, dayIdx, fullStart, fullEnd];
+    // The tick box sits at the bottom right; a block too short for a second
+    // line keeps it at the end of its only line instead.
+    const checkCorner = height >= 34;
+    const checkbox = (
+      <button
+        type="button"
+        className={`pointer-events-auto w-3.5 h-3.5 rounded border shrink-0 flex items-center justify-center transition-colors ${
+          task.completed
+            ? "bg-success border-success text-white"
+            : "border-edge bg-surface/70 hover:border-success"
+        } ${checkCorner ? "absolute right-1 bottom-1 z-20" : ""}`}
+        onClick={() => toggleTask(task, dayIdx, { start: fullStart, end: fullEnd })}
+        onMouseDown={(e) => e.stopPropagation()}
+        aria-label={task.completed ? "Mark incomplete" : "Mark complete"}
+      >
+        {task.completed ? <IconCheck className="w-2.5 h-2.5" /> : null}
+      </button>
+    );
     return (
       <div
         key={`${task._id}${part ? `-${part}` : ""}`}
@@ -816,7 +855,7 @@ export default function WeekCalendar({
         }}
         // Not clipped itself (the content is), so the resize edges can reach
         // a little past it: the pointer only has to be near the edge.
-        className={`group absolute rounded-md border px-1.5 py-0.5 text-[11px] leading-tight shadow-sm select-none ${blockTone(task)} ${
+        className={`group absolute z-[1] rounded-md border px-1.5 py-0.5 text-[11px] leading-tight shadow-sm select-none ${blockTone(task)} ${
           draggable ? "cursor-grab active:cursor-grabbing" : ""
         } ${isResizing ? "ring-2 ring-focus/40" : ""} ${
           part === "head" ? "rounded-b-none border-b-dashed" : part === "tail" ? "rounded-t-none border-t-dashed" : ""
@@ -833,24 +872,12 @@ export default function WeekCalendar({
                 pointer: the title lets a press through to the edge (or to
                 the block, for a drag), and on a short block the edges
                 would otherwise cover the tick box and the task menu. */}
-            <div className="relative z-10 flex items-center gap-1 pointer-events-none">
-              <button
-                type="button"
-                className={`pointer-events-auto w-3.5 h-3.5 rounded border shrink-0 flex items-center justify-center transition-colors ${
-                  task.completed
-                    ? "bg-success border-success text-white"
-                    : "border-edge hover:border-success"
-                }`}
-                onClick={() => toggleTask(task, dayIdx, { start: fullStart, end: fullEnd })}
-                onMouseDown={(e) => e.stopPropagation()}
-                aria-label={task.completed ? "Mark incomplete" : "Mark complete"}
-              >
-                {task.completed ? <IconCheck className="w-2.5 h-2.5" /> : null}
-              </button>
+            <div className={`relative z-10 flex gap-1 pointer-events-none ${titleLines > 1 ? "items-start" : "items-center"}`}>
               <span
-                className={`flex-1 min-w-0 truncate font-medium ${
+                className={`flex-1 min-w-0 font-medium ${titleLines > 1 ? "break-words" : "truncate"} ${
                   task.completed ? "line-through" : ""
                 }`}
+                style={titleLines > 1 ? { display: "-webkit-box", WebkitLineClamp: titleLines, WebkitBoxOrient: "vertical", overflow: "hidden" } : undefined}
               >
                 {task.taskName}
               </span>
@@ -860,14 +887,16 @@ export default function WeekCalendar({
                 onPin={(el) => notesPeek.pin(task, el, when, peekMetaFor(task))}
               />
               {renderEditControls(task, dayIdx, part)}
+              {checkCorner ? null : checkbox}
             </div>
             {showTime ? (
-              <div className="text-[10px] text-fg-subtle mt-0.5">
+              <div className="text-[10px] text-fg-subtle mt-0.5 pr-4">
                 {part === "tail" ? `Continued · ${range}` : range}
               </div>
             ) : null}
           </div>
         </div>
+        {checkCorner ? checkbox : null}
         {resizable ? (
           <>
             {part !== "tail" ? (
@@ -908,6 +937,13 @@ export default function WeekCalendar({
 
   return (
     <div className="bg-surface border border-edge rounded-2xl shadow-sm overflow-hidden flex flex-col h-full min-h-[360px]">
+      {weekPlan?.weekStart ? (
+        <div className="flex items-center gap-3 px-3 py-2 border-b border-edge text-xs shrink-0">
+          <button type="button" onClick={() => addTimeBlock(visibleDays[0])} className="font-semibold text-primary">+ Time block</button>
+          {timeBlocks.blocks.length ? <button type="button" onClick={() => setManageBlocks(true)} className="text-fg-muted hover:text-fg">Manage blocks ({timeBlocks.blocks.length})</button> : null}
+          {timeBlocks.error ? <button type="button" onClick={timeBlocks.reload} title={timeBlocks.error} className="text-red-500">Blocks unavailable · Retry</button> : null}
+        </div>
+      ) : null}
       <div
         ref={scrollRef}
         className="relative flex-1 min-h-0 overflow-auto select-none"
@@ -923,7 +959,7 @@ export default function WeekCalendar({
         }}
         onDrop={() => edgeScrollRef.current?.stop()}
       >
-        <div className={compact ? "" : "min-w-[760px]"}>
+        <div className={compact || visibleDays.length < 7 ? "" : "min-w-[760px]"}>
           {/* Sticky header + unscheduled strip */}
           <div className="sticky top-0 z-20 bg-surface border-b border-edge">
             <div className="grid" style={gridCols}>
@@ -957,6 +993,7 @@ export default function WeekCalendar({
               })}
             </div>
 
+            {planningDay && <div className="grid border-t border-edge" style={gridCols}><div className="p-1 text-[10px] text-fg-subtle">Review</div>{visibleDays.map((day) => <div key={day} className="border-l border-edge p-1">{planningDay(day)}</div>)}</div>}
             {/* Unscheduled strip (folds to one slim line) */}
             <div className="grid border-t border-edge" style={gridCols}>
               <button
@@ -1039,6 +1076,7 @@ export default function WeekCalendar({
                           projectColorMap={projectColorMap}
                           projectId={null}
                           when={`${dayNames[dayIdx] || ""}${dayDates?.[dayIdx] ? ` ${dayDates[dayIdx]}` : ""} · no time yet`}
+                          onCreateTimeBlock={weekPlan?.weekStart ? () => addTimeBlock(dayIdx) : undefined}
                           onAdd={(data) => onAddTask?.(dayIdx, data)}
                           onClose={() => setAddingStripDay(null)}
                           anchorRef={{ current: addBtnRefs.current[addKey] }}
@@ -1113,6 +1151,13 @@ export default function WeekCalendar({
                   onDragOver={(e) => handleColumnDragOver(e, dayIdx)}
                   onDrop={(e) => handleColumnDrop(e, dayIdx)}
                 >
+                  {blockDays[dayIdx].map(({ block, occurrenceDate, start, end, continued }, index) => (
+                    <div key={`${block._id}-${occurrenceDate}`} className="absolute inset-x-0 pointer-events-none border-l-[3px]" style={{ top: minuteToY(start), height: minuteToY(end - start), backgroundColor: `${block.color}22`, borderColor: block.color }}>
+                      <button type="button" data-time-block onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); editTimeBlock(block); }} title={`${block.title}${block.location ? ` · ${block.location}` : ""} · ${timeRangeLabel(block.startMinute, block.startMinute + block.durationMinutes)}${block.repeat !== "once" ? " · Repeating cycle" : ""}`} aria-label={`Edit time block: ${block.title}`} className="pointer-events-auto relative max-w-full truncate rounded-br-md px-1.5 py-0.5 text-[10px] font-semibold text-fg bg-surface/80 text-left" style={{ marginLeft: (index % 3) * 4 }}>
+                        {continued ? "↳ " : ""}{block.repeat !== "once" ? "↻ " : ""}{block.title}{block.location ? ` · ${block.location}` : ""}
+                      </button>
+                    </div>
+                  ))}
                   {blocks.map((b) => renderBlock(b, dayIdx))}
 
                   {preview ? (
@@ -1167,20 +1212,29 @@ export default function WeekCalendar({
           projectNameMap={projectNameMap}
           projectColorMap={projectColorMap}
           projectId={null}
-          timed
-          when={`${dayNames[selection.day] || ""}${dayDates?.[selection.day] ? ` ${dayDates[selection.day]}` : ""} · ${timeRangeLabel(selection.start, selection.end)}`}
+          onCreateTimeBlock={weekPlan?.weekStart ? () => addTimeBlock(selection.day, selection.start, selection.end - selection.start) : undefined}
+          initialStartMinute={selection.start}
+          initialDurationMinutes={selection.end - selection.start}
+          when={`${dayNames[selection.day] || ""}${dayDates?.[selection.day] ? ` ${dayDates[selection.day]}` : ""}`}
           onAdd={(data) =>
-            onAddTask?.(selection.day, {
-              ...data,
-              startMinute: selection.start,
-              durationMinutes: selection.end - selection.start,
-            })
+            onAddTask?.(selection.day, data)
           }
           onClose={() => setSelection(null)}
           anchorRef={selectionAnchorRef}
         />
       ) : null}
 
+      {manageBlocks ? (
+        <ModalShell open title="Time blocks" subtitle="Edit a block or its repeating cycle." onClose={() => setManageBlocks(false)}>
+          <div className="p-4 space-y-2">
+            {timeBlocks.blocks.map((block) => <button key={block._id} type="button" onClick={() => editTimeBlock(block)} className="w-full text-left rounded-lg border border-edge p-3 hover:bg-surface-hover flex gap-3 items-center">
+              <span className="w-3 h-8 rounded shrink-0" style={{ backgroundColor: block.color }} />
+              <span className="min-w-0"><span className="block text-sm font-semibold text-fg truncate">{block.title}{block.location ? ` · ${block.location}` : ""}</span><span className="block text-xs text-fg-subtle">{block.startDate} · {timeRangeLabel(block.startMinute, block.startMinute + block.durationMinutes)} · {block.repeat === "once" ? "One time" : block.repeat === "daily" ? "Daily cycle" : "Weekly cycle"}</span></span>
+            </button>)}
+          </div>
+        </ModalShell>
+      ) : null}
+      {blockEditor ? <TimeBlockDialog {...blockEditor} onSave={timeBlocks.save} onDelete={timeBlocks.remove} onClose={() => setBlockEditor(null)} /> : null}
       {notesPeek.card}
     </div>
   );

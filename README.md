@@ -126,6 +126,35 @@ sees the tab (with an "Admin only" chip on the page); for everyone else it
 does not exist. Tick Free or Premium for it under Admin > Subscriptions to
 open it up.
 
+## Goals and planning reviews
+
+Planner → **Goals** organizes goals by year, month and calendar week. Each
+goal has an outcome, purpose, success metric, deadline and recurring actions;
+the **?** button explains the template. Use the list or timeline, set a
+priority, drag goals between periods or reorder them with drag or arrow
+buttons. Editing a goal also provides a keyboard/touch way to change periods.
+Weekly goals appear above their matching calendar week and follow the
+Monday/Sunday week preference.
+
+Click a goal to read its overview; use its three-dot menu to edit. Why and
+recurring actions are lists with individual add/remove controls (Enter adds
+the next item). Existing text is preserved as list items.
+
+The calendar and schedule include planning tasks every Sunday, on the last
+day of each month, and on December 31. They open a reflection and planning
+dialog: review progress, capture tasks, select existing goals and tasks,
+rank them, and assign dates and optional times for the next period. With a
+Sunday-start calendar, Sunday's review reflects on the week just ended and
+plans the week starting that day. Drafts keep selections without rescheduling
+work. Finishing saves the reflection and applies the plan atomically; selected
+goals move to the next period, while selected tasks keep their identities.
+Captured tasks are saved immediately to the chosen project. Reviews can be
+reopened from Goals; unselected work keeps its dates.
+
+Goals and reviews require sign-in and use session-verified, owner-scoped
+`/api/goals` and `/api/planning-reviews` routes. Review completion uses MongoDB
+transactions (a replica set, such as Atlas, is required).
+
 ## Projects, milestones and templates
 
 The Planner's **Tasks** tab has three views (kept in the URL as `?view=`):

@@ -13,6 +13,7 @@ import { PopoverMenu } from "@/components/notebook/notebookUi";
 import { getProjectColorMeta } from "@/lib/projectColors";
 import { PLANNER_DRAG_TYPE, endExternalDrag, startExternalDrag } from "@/lib/plannerDrag";
 import { dayShortName, formatDayMonth, weekDates } from "@/utils/timeUtils";
+import { useTaskDetails } from "@/components/planner/TaskDetails";
 
 const idOf = (v) => (v == null ? null : typeof v === "object" ? String(v._id || v) : String(v));
 
@@ -29,15 +30,6 @@ function IconGrip({ className = "w-3.5 h-3.5" }) {
   );
 }
 
-function IconCalendarPlus({ className = "w-3.5 h-3.5" }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
-      <rect x="3" y="5" width="18" height="16" rx="2" />
-      <path d="M3 9h18M8 3v4M16 3v4M12 12v6M9 15h6" />
-    </svg>
-  );
-}
-
 function IconChevron({ open, className = "w-3.5 h-3.5" }) {
   return (
     <svg viewBox="0 0 20 20" fill="currentColor" className={`${className} shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true">
@@ -46,48 +38,66 @@ function IconChevron({ open, className = "w-3.5 h-3.5" }) {
   );
 }
 
-function TaskLine({ task, project, subtasks, dayItems, onToggle }) {
+function TaskLine({ task, project, subtasks, dayItems, onToggle, onDelete }) {
   const [leaving, setLeaving] = useState(false);
+  const details = useTaskDetails();
+  const hover = details ? details.bind(task) : {};
+  const complete = () => {
+    // Faded while the server answers; a ticked task then leaves the
+    // list, and one whose request failed comes back.
+    setLeaving(true);
+    Promise.resolve(onToggle(task)).finally(() => setLeaving(false));
+  };
+  const days = dayItems ? dayItems(task, project) : [];
+  const menu = [
+    details ? { label: "Open", onClick: () => details.open(task) } : null,
+    ...(days.length ? [{ divider: true }, ...days.map((d) => ({ ...d, label: `Put on ${d.label}` }))] : []),
+    { divider: true },
+    { label: "Mark complete", onClick: complete },
+    onDelete ? { label: "Delete", danger: true, onClick: () => onDelete(task) } : null,
+  ];
   return (
     <div
       draggable
+      onMouseEnter={hover.onMouseEnter}
+      onMouseLeave={hover.onMouseLeave}
       onDragStart={(e) => {
+        hover.onDragStart?.();
         startExternalDrag({ taskName: task.title, projectId: idOf(task.project), duration: 60 });
         e.dataTransfer.effectAllowed = "copy";
         e.dataTransfer.setData(PLANNER_DRAG_TYPE, String(task._id));
         e.dataTransfer.setData("text/plain", task.title);
       }}
       onDragEnd={endExternalDrag}
-      className={`group flex items-center gap-2 pl-1 pr-1.5 py-1.5 rounded-lg hover:bg-surface-hover cursor-grab active:cursor-grabbing transition-opacity ${
+      className={`group flex items-start gap-2 pl-1 pr-1 py-1.5 rounded-lg hover:bg-surface-hover cursor-grab active:cursor-grabbing transition-opacity ${
         leaving ? "opacity-40" : ""
       }`}
-      title={`Drag onto the calendar to plan “${task.title}”`}
     >
-      <span className="text-fg-subtle/60 group-hover:text-fg-subtle shrink-0" aria-hidden="true">
+      <span className="mt-0.5 text-fg-subtle/60 group-hover:text-fg-subtle shrink-0" aria-hidden="true">
         <IconGrip />
       </span>
       <button
         type="button"
-        onClick={() => {
-          // Faded while the server answers; a ticked task then leaves the
-          // list, and one whose request failed comes back.
-          setLeaving(true);
-          Promise.resolve(onToggle(task)).finally(() => setLeaving(false));
-        }}
-        className="w-4 h-4 rounded border border-edge hover:border-success shrink-0 transition-colors"
+        onClick={complete}
+        className="mt-0.5 w-4 h-4 rounded border border-edge hover:border-success shrink-0 transition-colors"
         aria-label={`Mark “${task.title}” complete`}
       />
-      <span className="flex-1 min-w-0 text-sm text-fg truncate">{task.title}</span>
+      {details ? (
+        <button type="button" onClick={() => details.open(task)} className="flex-1 min-w-0 text-left text-sm leading-snug text-fg line-clamp-2 break-words hover:text-primary">
+          {task.title}
+        </button>
+      ) : (
+        <span className="flex-1 min-w-0 text-sm leading-snug text-fg line-clamp-2 break-words">{task.title}</span>
+      )}
       {subtasks ? (
-        <span className="text-[10px] tabular-nums text-fg-subtle shrink-0" title={`${subtasks} subtask${subtasks === 1 ? "" : "s"}`}>
+        <span className="mt-0.5 text-[10px] tabular-nums text-fg-subtle shrink-0" title={`${subtasks} subtask${subtasks === 1 ? "" : "s"}`}>
           +{subtasks}
         </span>
       ) : null}
       <PopoverMenu
-        label={`Put “${task.title}” on a day`}
-        trigger={<IconCalendarPlus />}
-        className="p-1 rounded-md text-fg-subtle hover:text-primary hover:bg-primary-soft opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100 transition-opacity"
-        items={dayItems(task, project)}
+        label={`Options for “${task.title}”`}
+        className="-my-0.5 text-fg-subtle/70 group-hover:text-fg-subtle"
+        items={menu}
       />
     </div>
   );
@@ -100,10 +110,10 @@ function TaskLine({ task, project, subtasks, dayItems, onToggle }) {
  * @param {object|null} props.weekPlan     the week the calendar shows
  * @param {(project: object, title: string) => Promise<void>} props.onAddTask
  * @param {(task: object) => void} props.onToggleTask
- * @param {(dayIdx: number, data: object) => void} props.onAddToDay  adds a week task
+ * @param {(dayIdx: number, data: object) => void} [props.onAddToDay]  adds a week task (calendar only)
  * @param {() => void} props.onClose
  */
-export default function TasksPanel({ projects = [], tasks = [], weekPlan, onAddTask, onToggleTask, onAddToDay, onClose }) {
+export default function TasksPanel({ projects = [], tasks = [], weekPlan, onAddTask, onToggleTask, onAddToDay, onDeleteTask, onClose }) {
   const [query, setQuery] = useState("");
   const [projectFilter, setProjectFilter] = useState("all");
   const [newTitle, setNewTitle] = useState("");
@@ -153,7 +163,7 @@ export default function TasksPanel({ projects = [], tasks = [], weekPlan, onAddT
   const pendingTotal = useMemo(() => tasks.filter((t) => !t.completed && !t.parentTask).length, [tasks]);
 
   const days = useMemo(() => (weekPlan?.weekStart ? weekDates(weekPlan.weekStart) : []), [weekPlan?.weekStart]);
-  const dayItems = (task) =>
+  const dayItems = !onAddToDay || !days.length ? null : (task) =>
     days.map((date, i) => ({
       label: `${dayShortName(date)} ${formatDayMonth(date)}`,
       onClick: () => onAddToDay(i, { taskName: task.title, projectId: idOf(task.project), estimatedTime: 0 }),
@@ -183,7 +193,7 @@ export default function TasksPanel({ projects = [], tasks = [], weekPlan, onAddT
           <div className="min-w-0">
             <h3 className="text-sm font-semibold text-fg leading-tight">Tasks</h3>
             <p className="text-[11px] text-fg-subtle">
-              {pendingTotal} pending · drag one onto a day
+              {pendingTotal} pending{dayItems ? " · drag one onto a day" : ""}
             </p>
           </div>
           <button
@@ -284,6 +294,7 @@ export default function TasksPanel({ projects = [], tasks = [], weekPlan, onAddT
                           subtasks={g.subtaskCount.get(String(t._id)) || 0}
                           dayItems={dayItems}
                           onToggle={onToggleTask}
+                          onDelete={onDeleteTask}
                         />
                       ))}
                       {!g.thisWeek.length && !g.later.length ? (
@@ -309,6 +320,7 @@ export default function TasksPanel({ projects = [], tasks = [], weekPlan, onAddT
                                   subtasks={g.subtaskCount.get(String(t._id)) || 0}
                                   dayItems={dayItems}
                                   onToggle={onToggleTask}
+                          onDelete={onDeleteTask}
                                 />
                               ))
                             : null}

@@ -44,9 +44,10 @@ export function combinedWeekPlans(plans = []) {
   return [...groups.values()].map((copies) => {
     const primary = copies[0];
     const seen = new Set();
-    const days = Array.from({ length: 7 }, (_, dayOfWeek) => ({ dayOfWeek, tasks: [] }));
+    const days = Array.from({ length: 7 }, (_, dayOfWeek) => ({ dayOfWeek, tasks: [], deferredRoutineTasks: [] }));
     for (const copy of copies) {
       for (const day of copy.days || []) {
+        days[day.dayOfWeek].deferredRoutineTasks = [...new Set([...days[day.dayOfWeek].deferredRoutineTasks, ...(day.deferredRoutineTasks || []).map(String)])];
         for (const task of day.tasks || []) {
           if (seen.has(String(task._id))) continue;
           seen.add(String(task._id));

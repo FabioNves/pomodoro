@@ -703,7 +703,22 @@ README.md has the commands.
   button too). The column is `TasksPanel` (`src/components/planner`): pending
   tasks by project, quick add, and each task dragged onto a day or sent to one
   from its menu. It needs lg (1024 px) and up; below that the button and the
-  column are simply not drawn.
+  column are simply not drawn. A "Goals" button left of it swaps in the Goals
+  column (`GoalsPanel`, `?view=goals`): the week's, month's and year's goals
+  for the week on screen, tickable, opening their overview. One column at a
+  time.
+- Project tasks (Tasks page rows and every Tasks column) get details from
+  `TaskDetailsProvider` (`src/components/planner/TaskDetails.jsx`, one per
+  screen): resting on a task shows a card with its whole title, project,
+  dates and notes (notes can be added there); clicking its title opens the
+  task window read only, with Edit. `Task.notes` (max 4000) is patched
+  through `/api/tasks`. Tasks column rows wrap to two lines and have a "⋮"
+  menu; calendar blocks of an hour or more wrap their title over the lines
+  the block holds.
+- The notebook (page and floating window) has the same "Tasks" button: it
+  opens `NotebookTasks` (TasksPanel over projects and tasks it loads itself,
+  no day menu) on the right from md up; open or not is remembered per device
+  (`pomo.notebookTasksOpen`).
 
 ## The timer
 

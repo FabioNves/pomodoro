@@ -13,13 +13,13 @@
 import React, { useMemo, useState } from "react";
 import { MicroLabel } from "@/components/timer/TimerPopover";
 import ModalShell from "@/components/planner/ModalShell";
-import { formatMinutes } from "./WeekPlanShared";
+import { formatMinutes, minutesToTime } from "./WeekPlanShared";
 import { describeRoutineSchedule } from "@/lib/routineSchedule";
 
 /* ── data ──────────────────────────────────────────────── */
 
 const pidOf = (v) => (v == null ? null : typeof v === "object" ? String(v._id || v) : String(v));
-const LENGTHS = [15, 25, 30, 45, 60, 90];
+const LENGTHS = [30, 60, 90, 120];
 
 /** Cycles, todos and projects in one shape the dialog reads. */
 function useAddTaskData({ routineTasks = [], todoTasks = [], projectNameMap = {}, projectColorMap = {}, projectId }) {
@@ -91,13 +91,6 @@ const IconPlus = ({ className = "w-3.5 h-3.5" }) => (
     <rect x="9.25" y="4" width="1.5" height="12" rx=".75" />
   </svg>
 );
-const IconClock = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5" aria-hidden="true">
-    <circle cx="12" cy="12" r="8.5" />
-    <path d="M12 7.5V12l3 2" />
-  </svg>
-);
-
 /** One pickable cycle or task. */
 function ItemRow({ item, projectLabel, projectClass, onPick, active = false }) {
   const isCycle = item.kind === "cycle";
@@ -148,12 +141,16 @@ function ItemRow({ item, projectLabel, projectClass, onPick, active = false }) {
 
 /* ── the dialog ────────────────────────────────────────── */
 
-function AddTaskDialog({ data, when, timed, onAdd, onClose, startProject }) {
+function AddTaskDialog({ data, onCreateTimeBlock, when, initialStartMinute, initialDurationMinutes, onAdd, onClose, startProject }) {
   const [project, setProject] = useState(startProject || "all");
   const [tab, setTab] = useState("cycles"); // cycles | todos | new
   const [query, setQuery] = useState("");
   const [name, setName] = useState("");
-  const [minutes, setMinutes] = useState(0);
+  const [minutes, setMinutes] = useState(initialDurationMinutes ?? 60);
+  const [startMinute, setStartMinute] = useState(initialStartMinute ?? "");
+  const validDuration = Number.isInteger(Number(minutes)) && Number(minutes) >= 15 && Number(minutes) <= 1440;
+  const schedule = { startMinute: startMinute === "" ? null : Number(startMinute), durationMinutes: Number(minutes) };
+  const startOptions = [...new Set([...Array.from({ length: 48 }, (_, i) => i * 30), ...(startMinute === "" ? [] : [Number(startMinute)])])].sort((a, b) => a - b);
 
   const q = query.trim().toLowerCase();
   const inProject = (it) => project === "all" || (project === "none" ? !it.projectId : it.projectId === project);
@@ -164,12 +161,13 @@ function AddTaskDialog({ data, when, timed, onAdd, onClose, startProject }) {
   const realProject = project !== "all" && project !== "none" ? project : null;
 
   const pick = (item) => {
-    onAdd(payloadFor(item));
+    if (!validDuration) return;
+    onAdd({ ...payloadFor(item), ...schedule });
     onClose();
   };
   const addNew = () => {
-    if (!name.trim()) return;
-    onAdd({ taskName: name.trim(), estimatedTime: minutes || 0, projectId: realProject });
+    if (!name.trim() || !validDuration) return;
+    onAdd({ taskName: name.trim(), estimatedTime: Number(minutes), projectId: realProject, ...schedule });
     onClose();
   };
 
@@ -212,10 +210,11 @@ function AddTaskDialog({ data, when, timed, onAdd, onClose, startProject }) {
       open
       onClose={onClose}
       title="Add a task"
+      headerRight={onCreateTimeBlock ? <button type="button" onClick={onCreateTimeBlock} className="text-xs font-semibold text-primary rounded-lg border border-edge px-2 py-1">Time block instead</button> : null}
       subtitle={when || undefined}
       size="lg"
     >
-      <div className="flex flex-col sm:flex-row sm:h-[26rem]">
+      <div className="flex flex-col sm:flex-row sm:h-[32rem]">
         {/* projects */}
         <nav aria-label="Projects" className="sm:w-48 shrink-0 border-b sm:border-b-0 sm:border-r border-edge p-2 sm:p-3 flex sm:flex-col gap-1 overflow-x-auto sm:overflow-y-auto [scrollbar-width:none]">
           <MicroLabel className="hidden sm:block px-2.5 pb-1">Project</MicroLabel>
@@ -226,6 +225,26 @@ function AddTaskDialog({ data, when, timed, onAdd, onClose, startProject }) {
 
         {/* what to add */}
         <div className="flex-1 min-w-0 flex flex-col p-3 gap-3 min-h-[20rem]">
+          <div className="space-y-2">
+            <div className="grid grid-cols-2 gap-3">
+              <label className="text-xs text-fg-muted">
+                Start time
+                <select value={startMinute} onChange={(e) => setStartMinute(e.target.value)} className="mt-1 w-full h-9 px-2 rounded-lg border border-edge bg-surface text-fg">
+                  <option value="">No time yet</option>
+                  {startOptions.map((m) => <option key={m} value={m}>{minutesToTime(m)}</option>)}
+                </select>
+              </label>
+              <label className="text-xs text-fg-muted">
+                Duration (minutes)
+                <input type="number" min="15" max="1440" step="1" value={minutes} onChange={(e) => setMinutes(e.target.value)} aria-invalid={!validDuration} className="mt-1 w-full h-9 px-2 rounded-lg border border-edge bg-surface text-fg" />
+              </label>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {LENGTHS.map((m) => <button key={m} type="button" onClick={() => setMinutes(m)} aria-pressed={Number(minutes) === m} className={`h-8 px-3 rounded-lg border text-xs ${Number(minutes) === m ? "border-primary bg-primary-soft text-fg" : "border-edge text-fg-muted"}`}>{formatMinutes(m)}</button>)}
+            </div>
+            {!validDuration ? <p role="alert" className="text-xs text-fg-muted">Choose a duration from 15 to 1,440 minutes.</p> : null}
+          </div>
+
           <div role="tablist" className="flex gap-1 rounded-lg bg-surface-2 p-1">
             {tabBtn("cycles", "Cycles", IconCycle, cycles.length)}
             {tabBtn("todos", "Tasks", IconTodo, todos.length)}
@@ -256,27 +275,10 @@ function AddTaskDialog({ data, when, timed, onAdd, onClose, startProject }) {
                   <span className="text-xs text-fg-subtle hidden sm:inline">· pick one on the left</span>
                 </p>
               </div>
-              {timed ? null : <div>
-                <MicroLabel className="mb-1.5 flex items-center gap-1.5"><IconClock /> Estimate</MicroLabel>
-                <div className="flex flex-wrap gap-1.5">
-                  {[0, ...LENGTHS].map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setMinutes(m)}
-                      className={`h-8 px-3 rounded-lg border text-xs font-semibold tabular-nums transition-colors ${
-                        minutes === m ? "border-primary bg-primary-soft text-fg" : "border-edge text-fg-muted hover:text-fg hover:bg-surface-hover"
-                      }`}
-                    >
-                      {m ? formatMinutes(m) : "None"}
-                    </button>
-                  ))}
-                </div>
-              </div>}
               <button
                 type="button"
                 onClick={addNew}
-                disabled={!name.trim()}
+                disabled={!name.trim() || !validDuration}
                 className="w-full h-10 rounded-full bg-primary hover:bg-primary-hover text-primary-fg text-sm font-semibold disabled:opacity-50 transition-colors"
               >
                 Add task
@@ -336,10 +338,9 @@ function AddTaskDialog({ data, when, timed, onAdd, onClose, startProject }) {
 
 /**
  * `when` is an optional line saying where the task goes ("Mon 23/11 ·
- * 09:00–10:00"); `timed` says a time range was picked, so a new task needs
- * no estimate. `anchorRef` is accepted for the callers that still pass it.
+ * 09:00–10:00"); Initial timing is editable before adding any task. `anchorRef` is accepted for the callers that still pass it.
  */
-export default function AddTaskPopover({ routineTasks, todoTasks, projectNameMap, projectColorMap, projectId = null, onAdd, onClose, anchorRef, when = "", timed = false }) {
+export default function AddTaskPopover({ onCreateTimeBlock, routineTasks, todoTasks, projectNameMap, projectColorMap, projectId = null, onAdd, onClose, anchorRef, when = "", initialStartMinute = null, initialDurationMinutes = 60 }) {
   const data = useAddTaskData({ routineTasks, todoTasks, projectNameMap, projectColorMap, projectId });
-  return <AddTaskDialog data={data} when={when} timed={timed} onAdd={onAdd} onClose={onClose} startProject={projectId ? String(projectId) : null} />;
+  return <AddTaskDialog onCreateTimeBlock={onCreateTimeBlock} data={data} when={when} initialStartMinute={initialStartMinute} initialDurationMinutes={initialDurationMinutes} onAdd={onAdd} onClose={onClose} startProject={projectId ? String(projectId) : null} />;
 }

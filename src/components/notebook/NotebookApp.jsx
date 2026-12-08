@@ -23,6 +23,7 @@ import SavedView from "@/components/notebook/SavedView";
 import { NotesModeBar, SectionSwitch, sectionOf } from "@/components/notebook/NotebookNav";
 import DocumentEditor from "@/components/notebook/DocumentEditor";
 import ViewEditor from "@/components/notebook/ViewEditor";
+import NotebookTasks, { TasksToggle, useNotebookTasksOpen } from "@/components/notebook/NotebookTasks";
 import {
   ActionButton,
   IconAlert,
@@ -97,6 +98,7 @@ export default function NotebookApp() {
  * compact header that window needs, with `onExpand` and `onClose`.
  */
 export function NotebookWorkspace({ params, setParams, embedded = false, onExpand = null, onClose = null }) {
+  const [tasksOpen, setTasksOpen] = useNotebookTasksOpen();
   const viewParam = params.get("view") || "folders";
   const docId = params.get("doc");
   const tabParam = params.get("tab");
@@ -747,6 +749,7 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
       {embedded ? (
         <div className="flex items-center gap-2 px-3 sm:px-4 py-2.5 border-b border-edge shrink-0">
           <h2 className="flex-1 min-w-0 text-base font-semibold text-fg truncate">Notebook</h2>
+          <TasksToggle open={tasksOpen} onToggle={() => setTasksOpen(!tasksOpen)} />
           {newNoteButton}
           {onExpand ? (
             <button
@@ -782,6 +785,7 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
           </p>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          <TasksToggle open={tasksOpen} onToggle={() => setTasksOpen(!tasksOpen)} />
           {newNoteButton}
         </div>
       </div>
@@ -833,6 +837,11 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
             {phoneNav}
             {content}
           </div>
+          {tasksOpen ? (
+            <div className="hidden md:block w-[280px] lg:w-[320px] shrink-0 min-h-0 p-2 border-l border-edge">
+              <NotebookTasks onClose={() => setTasksOpen(false)} />
+            </div>
+          ) : null}
         </div>
       )}
 

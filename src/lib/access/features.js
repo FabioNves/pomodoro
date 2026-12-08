@@ -282,7 +282,7 @@ export function featureForPath(pathname = "") {
   const p = String(pathname);
   if (/^\/api\/sessions\/(week|month|year)\b/.test(p)) return "analytics";
   if (/^\/api\/(sessions|brands|milestones)\b/.test(p)) return "timer";
-  if (/^\/api\/(projects|project-milestones|tasks|week-plans)\b/.test(p)) return "planner";
+  if (/^\/api\/(projects|project-milestones|tasks|week-plans|time-blocks|goals|planning-reviews)\b/.test(p)) return "planner";
   if (/^\/api\/habits\b/.test(p)) return "habits";
   if (/^\/api\/routine-tasks\b/.test(p)) return "routines";
   if (/^\/api\/notebook\b/.test(p)) return "notebook";

@@ -24,6 +24,7 @@ import {
 } from "./weekplan/WeekPlanShared";
 import AddTaskPopover from "./weekplan/AddTaskDialog";
 import { datedTaskView } from "@/lib/calendarTasks.mjs";
+import { useWeekSettings } from "@/hooks/useWeekSettings";
 import WeekCalendar from "./weekplan/WeekCalendar";
 import { getProjectColorMeta } from "@/lib/projectColors";
 import {
@@ -69,6 +70,11 @@ export default function WeeklyRoutine({
   // how to switch it (the planner keeps it in ?view=split).
   split,
   onToggleSplit,
+  // Calendar view: the Goals column, in the same place as the Tasks one.
+  goalsOpen,
+  onToggleGoals,
+  planningDay,
+  weekGoals,
 }) {
   const [addingDay, setAddingDay] = useState(null);
   const [editingTaskKey, setEditingTaskKey] = useState(null);
@@ -381,11 +387,25 @@ export default function WeeklyRoutine({
     return `${fmt(start)} - ${fmt(end)}`;
   }, [weekPlan?.weekStart]);
 
-  // Find today's dayOfWeek (0=Mon..6=Sun)
   const todayDow = useMemo(() => {
-    const jsDay = new Date().getDay(); // 0=Sun
-    return jsDay === 0 ? 6 : jsDay - 1; // convert to 0=Mon
+    if (!weekPlan?.weekStart) return -1;
+    const today = new Date().toDateString();
+    return weekDates(weekPlan.weekStart).findIndex((date) => date.toDateString() === today);
+  }, [weekPlan?.weekStart]);
+  const { settings: weekSettings } = useWeekSettings();
+  const [mobile, setMobile] = useState(true);
+  const [dayOffset, setDayOffset] = useState(null);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 767px)");
+    const sync = () => setMobile(media.matches);
+    sync();
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
   }, []);
+  useEffect(() => setDayOffset(null), [weekPlan?.weekStart]);
+  const dayCount = weekSettings.calendarDays === "auto" ? (mobile ? 1 : 7) : weekSettings.calendarDays;
+  const firstDay = Math.max(0, Math.min(7 - dayCount, dayOffset ?? Math.max(0, todayDow)));
+  const visibleDays = Array.from({ length: dayCount }, (_, i) => firstDay + i);
 
   if (!weekPlan) return null;
 
@@ -645,6 +665,27 @@ export default function WeeklyRoutine({
           )}
         </div>
         <div className="flex items-center gap-2">
+          {view === "calendar" && onToggleGoals ? (
+            <button
+              type="button"
+              onClick={onToggleGoals}
+              aria-pressed={!!goalsOpen}
+              aria-label="Goals column"
+              className={`hidden lg:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs font-medium transition-colors ${
+                goalsOpen
+                  ? "border-primary/40 bg-primary-soft text-primary"
+                  : "border-edge text-fg-muted hover:text-fg hover:bg-surface-hover"
+              }`}
+              title={goalsOpen ? "Hide the goals column" : "Show your goals beside the calendar"}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="w-3.5 h-3.5" aria-hidden="true">
+                <circle cx="12" cy="12" r="9" />
+                <circle cx="12" cy="12" r="5" />
+                <circle cx="12" cy="12" r="1" />
+              </svg>
+              Goals
+            </button>
+          ) : null}
           {view === "calendar" && onToggleSplit ? (
             <button
               type="button"
@@ -692,9 +733,19 @@ export default function WeeklyRoutine({
         </div>
       </div>
 
+      {weekGoals}
       {view === "calendar" ? (
-        <div className="flex-1 min-h-0">
+        <div className="flex-1 min-h-0 flex flex-col">
+        {dayCount < 7 ? (
+          <div className="flex items-center justify-between gap-2 mb-2 text-xs text-fg-muted">
+            <button type="button" aria-label="Previous day" disabled={firstDay === 0} onClick={() => setDayOffset(firstDay - 1)} className="px-3 py-2 rounded-lg border border-edge disabled:opacity-30">←</button>
+            <span>{dayNames[firstDay]} {dayDates[firstDay]}{dayCount > 1 ? ` – ${dayNames[firstDay + dayCount - 1]} ${dayDates[firstDay + dayCount - 1]}` : ""}</span>
+            <button type="button" aria-label="Next day" disabled={firstDay + dayCount === 7} onClick={() => setDayOffset(firstDay + 1)} className="px-3 py-2 rounded-lg border border-edge disabled:opacity-30">→</button>
+          </div>
+        ) : null}
         <WeekCalendar
+          planningDay={planningDay}
+          visibleDays={visibleDays}
           weekPlan={weekPlan}
           dayTasks={dayDisplayTasks}
           dayDates={dayDates}
@@ -755,6 +806,7 @@ export default function WeeklyRoutine({
               </tr>
             </thead>
             <tbody>
+              {planningDay && <tr><td className="p-2 text-xs text-fg-muted border-r border-edge">Review</td>{dayNames.map((_, day) => <td key={day} className="p-1 border-r border-edge align-top">{planningDay(day)}</td>)}</tr>}
               {sectionKeys.map((sectionKey, sectionIdx) => {
                 const sectionName =
                   sectionKey === "other"
@@ -1047,6 +1099,7 @@ export default function WeeklyRoutine({
               </div>
 
               <div className="p-3 space-y-3">
+                {planningDay?.(dayIdx)}
                 {sectionKeys.map((sectionKey, sectionIdx) => {
                   const sectionTasks = dayTasksByProject[sectionKey] || [];
                   const sectionName =

@@ -16,6 +16,7 @@ export const DEFAULT_WEEK_SETTINGS = {
   // The calendar labels and lines every half hour (01:30, 02:30, …), not
   // only the hours.
   showHalfHours: true,
+  calendarDays: "auto",
 };
 
 export function normaliseWeekSettings(raw) {
@@ -25,6 +26,7 @@ export function normaliseWeekSettings(raw) {
   }
   s.showHalfHours =
     typeof s.showHalfHours === "boolean" ? s.showHalfHours : DEFAULT_WEEK_SETTINGS.showHalfHours;
+  if (!["auto", 1, 3, 7].includes(s.calendarDays)) s.calendarDays = "auto";
   return s;
 }
 
