@@ -48,7 +48,7 @@ const DAY_MINUTES = 24 * 60;
 const MIN_BLOCK = 15;
 const CLICK_BLOCK = 60; // plain click (no drag) selects this many minutes
 const INITIAL_SCROLL_HOUR = 7;
-const BLOCK_TITLE_GUTTER = 16; // px on a time block's right edge for its vertical title
+const BLOCK_TITLE_GUTTER = 16; // px on a time block's left edge for its vertical title
 const STRIP_COLLAPSED_KEY = "pomo.calendarStripCollapsed";
 // Column background: a line every hour and, when the week setting asks for
 // half hours, a fainter dashed-looking one halfway.
@@ -852,8 +852,8 @@ export default function WeekCalendar({
         style={{
           top,
           height,
-          // Under a time block the right edge belongs to its vertical title.
-          left: `calc((100% - ${gutter}px) * ${lane / lanes} + 2px)`,
+          // Under a time block the left edge belongs to its vertical title.
+          left: `calc(${gutter}px + (100% - ${gutter}px) * ${lane / lanes} + 2px)`,
           width: `calc((100% - ${gutter}px) / ${lanes} - 4px)`,
         }}
         // Not clipped itself (the content is), so the resize edges can reach
@@ -1155,8 +1155,8 @@ export default function WeekCalendar({
                   onDrop={(e) => handleColumnDrop(e, dayIdx)}
                 >
                   {blockDays[dayIdx].map(({ block, occurrenceDate, start, end, continued }, index) => (
-                    <div key={`${block._id}-${occurrenceDate}`} className="absolute inset-x-0 pointer-events-none border-l-[3px]" style={{ top: minuteToY(start), height: minuteToY(end - start), backgroundColor: `${block.color}22`, borderColor: block.color }}>
-                      <button type="button" data-time-block onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); editTimeBlock(block); }} title={`${block.title}${block.location ? ` · ${block.location}` : ""} · ${timeRangeLabel(block.startMinute, block.startMinute + block.durationMinutes)}${block.repeat !== "once" ? " · Repeating cycle" : ""}`} aria-label={`Edit time block: ${block.title}`} className="pointer-events-auto absolute right-0 top-0 bottom-0 overflow-hidden whitespace-nowrap py-1 text-[10px] leading-none font-semibold text-fg text-left hover:bg-surface/60" style={{ width: BLOCK_TITLE_GUTTER, writingMode: "vertical-rl" }}>
+                    <div key={`${block._id}-${occurrenceDate}`} className="absolute inset-x-0 pointer-events-none" style={{ top: minuteToY(start), height: minuteToY(end - start), backgroundColor: `${block.color}22` }}>
+                      <button type="button" data-time-block onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); editTimeBlock(block); }} title={`${block.title}${block.location ? ` · ${block.location}` : ""} · ${timeRangeLabel(block.startMinute, block.startMinute + block.durationMinutes)}${block.repeat !== "once" ? " · Repeating cycle" : ""}`} aria-label={`Edit time block: ${block.title}`} className="pointer-events-auto absolute left-0 top-0 bottom-0 overflow-hidden whitespace-nowrap py-1 text-[10px] leading-none font-semibold text-fg text-left" style={{ width: BLOCK_TITLE_GUTTER, writingMode: "vertical-rl", backgroundColor: `${block.color}44`, borderLeft: `3px solid ${block.color}` }}>
                         {continued ? "↳ " : ""}{block.repeat !== "once" ? "↻ " : ""}{block.title}{block.location ? ` · ${block.location}` : ""}
                       </button>
                     </div>
