@@ -48,6 +48,7 @@ const DAY_MINUTES = 24 * 60;
 const MIN_BLOCK = 15;
 const CLICK_BLOCK = 60; // plain click (no drag) selects this many minutes
 const INITIAL_SCROLL_HOUR = 7;
+const BLOCK_TITLE_GUTTER = 16; // px on a time block's right edge for its vertical title
 const STRIP_COLLAPSED_KEY = "pomo.calendarStripCollapsed";
 // Column background: a line every hour and, when the week setting asks for
 // half hours, a fainter dashed-looking one halfway.
@@ -801,6 +802,7 @@ export default function WeekCalendar({
   // midnight that's the day after `ownerDay`, the day the task belongs to.
   const renderBlock = ({ task, start, end, lane, lanes, ownerDay, fullStart, fullEnd, part }, columnDay) => {
     const dayIdx = ownerDay ?? columnDay;
+    const gutter = (blockDays[columnDay] || []).some((s) => s.start < end && s.end > start) ? BLOCK_TITLE_GUTTER : 0;
     const colors = colorsFor(task);
     const draggable = canDrag(task);
     const top = minuteToY(start);
@@ -850,8 +852,9 @@ export default function WeekCalendar({
         style={{
           top,
           height,
-          left: `calc(${(lane / lanes) * 100}% + 2px)`,
-          width: `calc(${100 / lanes}% - 4px)`,
+          // Under a time block the right edge belongs to its vertical title.
+          left: `calc((100% - ${gutter}px) * ${lane / lanes} + 2px)`,
+          width: `calc((100% - ${gutter}px) / ${lanes} - 4px)`,
         }}
         // Not clipped itself (the content is), so the resize edges can reach
         // a little past it: the pointer only has to be near the edge.
@@ -1153,7 +1156,7 @@ export default function WeekCalendar({
                 >
                   {blockDays[dayIdx].map(({ block, occurrenceDate, start, end, continued }, index) => (
                     <div key={`${block._id}-${occurrenceDate}`} className="absolute inset-x-0 pointer-events-none border-l-[3px]" style={{ top: minuteToY(start), height: minuteToY(end - start), backgroundColor: `${block.color}22`, borderColor: block.color }}>
-                      <button type="button" data-time-block onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); editTimeBlock(block); }} title={`${block.title}${block.location ? ` · ${block.location}` : ""} · ${timeRangeLabel(block.startMinute, block.startMinute + block.durationMinutes)}${block.repeat !== "once" ? " · Repeating cycle" : ""}`} aria-label={`Edit time block: ${block.title}`} className="pointer-events-auto relative max-w-full truncate rounded-br-md px-1.5 py-0.5 text-[10px] font-semibold text-fg bg-surface/80 text-left" style={{ marginLeft: (index % 3) * 4 }}>
+                      <button type="button" data-time-block onMouseDown={(e) => e.stopPropagation()} onClick={(e) => { e.stopPropagation(); editTimeBlock(block); }} title={`${block.title}${block.location ? ` · ${block.location}` : ""} · ${timeRangeLabel(block.startMinute, block.startMinute + block.durationMinutes)}${block.repeat !== "once" ? " · Repeating cycle" : ""}`} aria-label={`Edit time block: ${block.title}`} className="pointer-events-auto absolute right-0 top-0 bottom-0 overflow-hidden whitespace-nowrap py-1 text-[10px] leading-none font-semibold text-fg text-left hover:bg-surface/60" style={{ width: BLOCK_TITLE_GUTTER, writingMode: "vertical-rl" }}>
                         {continued ? "↳ " : ""}{block.repeat !== "once" ? "↻ " : ""}{block.title}{block.location ? ` · ${block.location}` : ""}
                       </button>
                     </div>
