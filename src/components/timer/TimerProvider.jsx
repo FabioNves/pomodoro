@@ -233,6 +233,7 @@ export function TimerProvider({ children }) {
       showTimerNotification({
         title: "🎯 Session completed!",
         body: `Great work! You completed a ${finished.focusMinutes}-minute focus session on ${on}.`,
+        autoCloseMs: STATUS_TOAST_MS,
         actions: [{ id: A_FOCUS, label: "Start focus" }],
       });
       setCompletedAt(Date.now());
