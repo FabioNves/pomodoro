@@ -6,6 +6,7 @@ import BusinessDependency from "@/models/BusinessDependency";
 import { requireUser } from "@/lib/sessionAuth";
 import { validateJsonBody } from "@/utils/apiValidation";
 import { LIMITS, STORED_STATUSES, phaseMeta } from "@/lib/business/phases";
+import { canStartMore } from "@/lib/business/engine";
 import {
   SIGN_IN,
   objectId,
@@ -13,6 +14,7 @@ import {
   itemTitle,
   areaName,
   descriptionText,
+  estimateInput,
   run,
   apiError,
   assertBusiness,
@@ -24,7 +26,7 @@ import {
   logActivity,
 } from "@/lib/business/server";
 
-// POST /api/business/items  { businessId, phase, area, title, description?, dependsOn?: [id] }
+// POST /api/business/items  { businessId, phase, area, title, description?, estimate?, dependsOn?: [id] }
 // Adds a work item at the end of its phase, optionally waiting on others.
 export async function POST(req) {
   const auth = await requireUser(req, SIGN_IN);
@@ -37,6 +39,7 @@ export async function POST(req) {
       area: areaName,
       title: itemTitle,
       description: descriptionText.optional(),
+      estimate: estimateInput.optional(),
       dependsOn: z.array(objectId).max(LIMITS.dependenciesPerItem).optional(),
     }),
   );
@@ -44,7 +47,7 @@ export async function POST(req) {
 
   return run("POST business item", async () => {
     await connectToDB();
-    const { businessId, phase, area, title, description, dependsOn = [] } = body.data;
+    const { businessId, phase, area, title, description, estimate = null, dependsOn = [] } = body.data;
     const business = await assertBusiness(auth.userId, businessId);
     const [count, phaseDoc] = await Promise.all([
       BusinessWorkItem.countDocuments({ business: business._id }),
@@ -67,6 +70,7 @@ export async function POST(req) {
       area,
       title,
       description: description || "",
+      estimate,
       order: await nextOrder(business._id, phase),
     });
     // A new item has nothing waiting on it, so these edges cannot close a loop.
@@ -82,9 +86,11 @@ export async function POST(req) {
   });
 }
 
-// PATCH /api/business/items  { id, title?, description?, notes?, area?, status? }
+// PATCH /api/business/items  { id, title?, description?, notes?, area?, status?, estimate? }
 // A status change to "in_progress" or "completed" is refused with 409
-// { code: "blocked", blockers } while a prerequisite is not completed.
+// { code: "blocked", blockers } while a prerequisite is not completed, and
+// a change to "in_progress" with 409 { code: "wip", inProgress } while
+// LIMITS.wipItems items are already under way across all businesses.
 export async function PATCH(req) {
   const auth = await requireUser(req, SIGN_IN);
   if (!auth.ok) return auth.response;
@@ -97,13 +103,14 @@ export async function PATCH(req) {
       notes: z.string().max(LIMITS.notes).optional(),
       area: areaName.optional(),
       status: z.enum(STORED_STATUSES).optional(),
+      estimate: estimateInput.optional(),
     }),
   );
   if (!body.ok) return body.response;
 
   return run("PATCH business item", async () => {
     await connectToDB();
-    const { id, title, description, notes, area, status } = body.data;
+    const { id, title, description, notes, area, status, estimate } = body.data;
     const item = await assertItem(auth.userId, id);
     const entries = [];
 
@@ -112,6 +119,18 @@ export async function PATCH(req) {
         const blockers = await blockersFor(item);
         if (blockers.length) {
           throw apiError(409, `Blocked by: ${blockers.map((b) => b.title).join(", ")}`, { code: "blocked", blockers });
+        }
+      }
+      if (status === "in_progress") {
+        const underWay = await BusinessWorkItem.find({ user: auth.userId, status: "in_progress", _id: { $ne: item._id } })
+          .select("title business")
+          .limit(LIMITS.wipItems + 5);
+        if (!canStartMore(underWay, LIMITS.wipItems)) {
+          throw apiError(
+            409,
+            `${underWay.length} things are already in progress: ${underWay.map((w) => w.title).join(", ")}. Finish or pause one first.`,
+            { code: "wip", inProgress: underWay.map((w) => ({ id: String(w._id), title: w.title, business: String(w.business) })) },
+          );
         }
       }
       const wasCompleted = item.status === "completed";
@@ -132,6 +151,7 @@ export async function PATCH(req) {
     if (description !== undefined) item.description = description;
     if (notes !== undefined) item.notes = notes;
     if (area !== undefined) item.area = area;
+    if (estimate !== undefined) item.estimate = estimate;
     await item.save();
 
     const activity = entries.length ? await logActivity(await assertBusiness(auth.userId, item.business), entries) : [];

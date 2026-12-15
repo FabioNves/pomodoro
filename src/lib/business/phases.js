@@ -226,4 +226,13 @@ export const LIMITS = {
   area: 60,
   notes: 5000,
   metricLabel: 60,
+  // Work in progress: how many work items may be under way at once across
+  // all of a user's businesses, and how many planned ideas may have open
+  // work. Finishing beats starting.
+  wipItems: 3,
+  wipIdeas: 2,
+  ideas: 300,
+  tasksPerIdea: 30,
+  // An estimate is hours of work, at most a month of full days.
+  estimateHours: 400,
 };

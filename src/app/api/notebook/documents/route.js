@@ -18,6 +18,16 @@ import {
 
 const docTitle = z.string().trim().min(1).max(LIMITS.title);
 
+const escapeHtml = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** Plain text (from the Capture page) as the editor's HTML: one paragraph per line, every character escaped. */
+function textToHtml(text) {
+  return text
+    .split(/\r?\n/)
+    .map((line) => (line.trim() ? `<p>${escapeHtml(line)}</p>` : "<p></p>"))
+    .join("");
+}
+
 // GET /api/notebook/documents?id=  — one note with all its tabs.
 export async function GET(req) {
   const auth = await requireUser(req, SIGN_IN);
@@ -37,7 +47,8 @@ export async function GET(req) {
   });
 }
 
-// POST /api/notebook/documents  { title?, folder?, subjects? }
+// POST /api/notebook/documents  { title?, folder?, subjects?, text? }
+// `text` is plain text for the first tab (the Capture page sends it).
 export async function POST(req) {
   const auth = await requireUser(req, SIGN_IN);
   if (!auth.ok) return auth.response;
@@ -47,6 +58,7 @@ export async function POST(req) {
       title: docTitle.optional(),
       folder: objectId.nullable().optional(),
       subjects: subjectList.optional(),
+      text: z.string().max(20000).optional(),
     }),
   );
   if (!body.ok) return body.response;
@@ -59,7 +71,7 @@ export async function POST(req) {
       title: body.data.title || "Untitled",
       folder: folder ? folder._id : null,
       subjects: body.data.subjects || [],
-      tabs: [{ title: "Tab 1", content: "", parent: null, order: 0 }],
+      tabs: [{ title: "Tab 1", content: body.data.text ? textToHtml(body.data.text) : "", parent: null, order: 0 }],
     });
     deriveDocument(doc);
     await doc.save();

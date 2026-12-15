@@ -34,7 +34,7 @@ const NotebookWorkspace = dynamic(
 
 // Screens with no button: the notebook itself, and the ones shown before
 // signing in.
-const HIDDEN_ON = ["/notebook", "/auth", "/pricing"];
+const HIDDEN_ON = ["/notebook", "/auth", "/pricing", "/capture"];
 
 // Something of the notebook's own is open above the window (a dialog, a menu,
 // the editor's link or note picker): Escape belongs to that first.

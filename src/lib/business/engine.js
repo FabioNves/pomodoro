@@ -291,3 +291,180 @@ export function loopSummaries(loops = [], items = [], statuses = new Map(), phas
     return { ...loop, steps, done, total: steps.length, current, finished: steps.length > 0 && done === steps.length };
   });
 }
+
+/* ── estimates (PERT) ──────────────────────────────────── */
+
+//   estimate   { optimistic, likely, pessimistic }   hours of work
+//
+// Three guesses rather than one: the expected time is (a + 4m + b) / 6 and
+// the spread (b − a) / 6 says how sure the guess is. Phase 2 (the critical
+// path) and Phase 3 (the 90% date) are built on these two numbers.
+
+const hoursOf = (value) => {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+};
+const round1 = (n) => Math.round(n * 10) / 10;
+
+/**
+ * A clean estimate, or null when there is none. A missing optimistic or
+ * pessimistic guess falls back to the likely one; the three are put in order
+ * so a slip of the finger (best case above worst case) cannot invert them.
+ */
+export function normaliseEstimate(estimate) {
+  if (!estimate) return null;
+  const likely = hoursOf(estimate.likely);
+  if (likely == null) return null;
+  const optimistic = hoursOf(estimate.optimistic) ?? likely;
+  const pessimistic = hoursOf(estimate.pessimistic) ?? likely;
+  const [a, m, b] = [optimistic, likely, pessimistic].sort((x, y) => x - y);
+  return { optimistic: round1(a), likely: round1(m), pessimistic: round1(b) };
+}
+
+/** Expected hours of an estimate, (a + 4m + b) / 6, or null. */
+export function expectedHours(estimate) {
+  const e = normaliseEstimate(estimate);
+  return e ? round1((e.optimistic + 4 * e.likely + e.pessimistic) / 6) : null;
+}
+
+/** The spread of an estimate, (b − a) / 6, or null. */
+export function estimateSpread(estimate) {
+  const e = normaliseEstimate(estimate);
+  return e ? round1((e.pessimistic - e.optimistic) / 6) : null;
+}
+
+/**
+ * A new most-likely guess that keeps the shape of the old estimate: best
+ * and worst case move by the same ratio, so editing one number on a phone
+ * does not lose the range the AI (or the user) gave.
+ */
+export function withLikely(estimate, likely) {
+  const next = hoursOf(likely);
+  if (next == null) return null;
+  const e = normaliseEstimate(estimate);
+  if (!e || e.likely === 0) return normaliseEstimate({ likely: next });
+  const ratio = next / e.likely;
+  return normaliseEstimate({ optimistic: e.optimistic * ratio, likely: next, pessimistic: e.pessimistic * ratio });
+}
+
+/**
+ * Hours for a list of things that carry an `estimate`: the sum of the
+ * expected hours, the range, and how many have no estimate at all.
+ */
+export function totalHours(things = []) {
+  let expected = 0;
+  let low = 0;
+  let high = 0;
+  let missing = 0;
+  for (const thing of things) {
+    const e = normaliseEstimate(thing?.estimate);
+    if (!e) {
+      missing += 1;
+      continue;
+    }
+    expected += (e.optimistic + 4 * e.likely + e.pessimistic) / 6;
+    low += e.optimistic;
+    high += e.pessimistic;
+  }
+  return { expected: round1(expected), low: round1(low), high: round1(high), missing };
+}
+
+/** "45 min", "3 h", "2.5 h", "12 h"; "–" when unknown. */
+export function formatHours(hours) {
+  if (hours == null || !Number.isFinite(hours)) return "–";
+  if (hours > 0 && hours < 1) return `${Math.max(5, Math.round((hours * 60) / 5) * 5)} min`;
+  return `${round1(hours)} h`;
+}
+
+/* ── work in progress ──────────────────────────────────── */
+
+/**
+ * May one more work item start? `inProgress` is what is under way now across
+ * all of the user's businesses (the item itself left out).
+ */
+export function canStartMore(inProgress = [], limit = 3) {
+  return inProgress.length < limit;
+}
+
+/* ── ideas ─────────────────────────────────────────────── */
+
+//   idea   { id, status: "inbox" | "planned" | "dropped", revisitOn? }
+//
+// Only those three are stored. Whether an idea waits for later, is active or
+// is done follows from the date and from the work items planned from it.
+
+/**
+ * Where an idea stands:
+ *   dropped  let go of
+ *   done     planned, and every work item planned from it is completed
+ *   active   planned, with work still open
+ *   later    in the inbox, put off until revisitOn
+ *   inbox    waiting to be decided
+ * `items` are the work items planned from this idea; `today` is "YYYY-MM-DD".
+ */
+export function ideaStateOf(idea, items = [], today = null) {
+  if (idea.status === "dropped") return "dropped";
+  if (idea.status === "planned") {
+    return items.length > 0 && items.every((item) => item.status === "completed") ? "done" : "active";
+  }
+  const revisit = idea.revisitOn ? String(idea.revisitOn).slice(0, 10) : null;
+  if (revisit && today && revisit > today) return "later";
+  return "inbox";
+}
+
+/** The ideas that are planned and still have open work. */
+export function activeIdeasOf(ideas = [], items = []) {
+  const byIdea = new Map();
+  for (const item of items) {
+    if (!item.idea) continue;
+    if (!byIdea.has(item.idea)) byIdea.set(item.idea, []);
+    byIdea.get(item.idea).push(item);
+  }
+  return ideas.filter((idea) => ideaStateOf(idea, byIdea.get(idea.id) || []) === "active");
+}
+
+/**
+ * Tasks that point at each other by position ("after": [indexes]) are
+ * checked before they become work items: positions that do not exist, a task
+ * waiting on itself and anything that would close a loop are dropped, so the
+ * prerequisites always form a plan that can be done in some order.
+ */
+export function cleanTaskOrder(tasks = []) {
+  const kept = tasks.map(() => []);
+  const graph = { prerequisites: new Map(), byId: new Map() };
+  tasks.forEach((_, index) => {
+    graph.byId.set(String(index), { id: String(index) });
+    graph.prerequisites.set(String(index), []);
+  });
+  tasks.forEach((task, index) => {
+    for (const raw of task?.after || []) {
+      const before = Number(raw);
+      if (!Number.isInteger(before) || before < 0 || before >= tasks.length || before === index) continue;
+      if (kept[index].includes(before)) continue;
+      if (wouldCreateCycle(String(index), String(before), graph)) continue;
+      kept[index].push(before);
+      graph.prerequisites.get(String(index)).push(String(before));
+    }
+  });
+  return tasks.map((task, index) => ({ ...task, after: kept[index] }));
+}
+
+/**
+ * The task list without the task at `index`. What waited for the removed
+ * task now waits for what it waited for, so the order of the rest holds.
+ */
+export function removeTask(tasks = [], index) {
+  const removed = tasks[index];
+  if (!removed) return tasks;
+  const inherited = removed.after || [];
+  const shift = (n) => (n > index ? n - 1 : n);
+  return cleanTaskOrder(
+    tasks
+      .filter((_, i) => i !== index)
+      .map((task) => {
+        const after = task.after || [];
+        const next = after.includes(index) ? [...after.filter((n) => n !== index), ...inherited] : after;
+        return { ...task, after: [...new Set(next)].map(shift) };
+      }),
+  );
+}

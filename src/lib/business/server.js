@@ -14,7 +14,7 @@ import BusinessActivity from "@/models/BusinessActivity";
 import { PHASES, PHASE_KEYS, BUSINESS_TYPE_KEYS, BUSINESS_CURRENCIES, LIMITS } from "./phases";
 import { blueprintFor } from "./blueprint";
 import { DEFAULT_METRICS } from "./metrics";
-import { buildGraph, blockersOf } from "./engine";
+import { buildGraph, blockersOf, normaliseEstimate } from "./engine";
 
 export const SIGN_IN = { signInMessage: "Sign in to use Business.", feature: "business" };
 
@@ -28,6 +28,23 @@ export const businessCurrency = z.enum(BUSINESS_CURRENCIES);
 export const descriptionText = z.string().trim().max(LIMITS.description);
 export const itemTitle = z.string().trim().min(1, "Give the work item a title").max(LIMITS.title);
 export const areaName = z.string().trim().min(1, "Choose an area").max(LIMITS.area);
+
+const hours = z.number().min(0).max(LIMITS.estimateHours);
+/** Three guesses in hours; null clears the estimate. Stored in order (best ≤ likely ≤ worst). */
+export const estimateInput = z
+  .object({ optimistic: hours.optional(), likely: hours, pessimistic: hours.optional() })
+  .nullable()
+  .transform((value) => normaliseEstimate(value));
+
+/** A task of an idea's breakdown, as the browser sends it. */
+export const ideaTaskInput = z.object({
+  title: itemTitle,
+  phase: phaseKey.default("build"),
+  area: z.string().trim().max(LIMITS.area).default(""),
+  estimate: estimateInput.optional().default(null),
+  after: z.array(z.number().int().min(0).max(LIMITS.tasksPerIdea)).max(LIMITS.tasksPerIdea).default([]),
+});
+export const ideaTasksInput = z.array(ideaTaskInput).max(LIMITS.tasksPerIdea);
 
 /** Throwable error that `run()` turns into a JSON response. `extra` is merged into the body. */
 export function apiError(status, message, extra = null) {
@@ -100,10 +117,34 @@ export function itemDto(item) {
     templateKey: item.templateKey || null,
     loop: idOrNull(item.loop),
     link: item.link?.href ? { label: item.link.label || "Open", href: item.link.href } : null,
+    estimate: normaliseEstimate(item.estimate),
+    idea: idOrNull(item.idea),
     startedAt: item.startedAt || null,
     completedAt: item.completedAt || null,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
+  };
+}
+
+export function ideaDto(idea) {
+  return {
+    id: String(idea._id),
+    title: idea.title,
+    notes: idea.notes || "",
+    business: idOrNull(idea.business),
+    status: idea.status,
+    revisitOn: idea.revisitOn || null,
+    source: idea.source || "inbox",
+    tasks: (idea.tasks || []).map((task) => ({
+      title: task.title,
+      phase: task.phase || "build",
+      area: task.area || "",
+      estimate: normaliseEstimate(task.estimate),
+      after: [...(task.after || [])],
+    })),
+    plannedAt: idea.plannedAt || null,
+    createdAt: idea.createdAt,
+    updatedAt: idea.updatedAt,
   };
 }
 

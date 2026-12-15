@@ -10,6 +10,7 @@ export const ACTIVITY_TYPES = [
   "business_created",
   "business_updated",
   "item_added",
+  "idea_planned",
   "item_started",
   "item_completed",
   "item_reopened",

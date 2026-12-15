@@ -11,7 +11,17 @@ import Link from "next/link";
 import ModalShell from "@/components/planner/ModalShell";
 import Dropdown from "@/components/ui/Dropdown";
 import { LIMITS, areasOf, phaseMeta, phaseNumber, statusMeta } from "@/lib/business/phases";
-import { blockersOf, dependentsOf, prerequisitesOf, rootBlockersOf, wouldCreateCycle } from "@/lib/business/engine";
+import {
+  blockersOf,
+  dependentsOf,
+  expectedHours,
+  formatHours,
+  normaliseEstimate,
+  prerequisitesOf,
+  rootBlockersOf,
+  wouldCreateCycle,
+} from "@/lib/business/engine";
+import { HelpTip } from "@/components/business/IdeaTasks";
 import {
   ActionButton,
   Field,
@@ -68,6 +78,66 @@ function SectionLabel({ children, count }) {
       {children}
       {typeof count === "number" ? <span className="ml-1 font-medium tabular-nums">({count})</span> : null}
     </h4>
+  );
+}
+
+const GUESSES = [
+  { key: "optimistic", label: "Best" },
+  { key: "likely", label: "Likely" },
+  { key: "pessimistic", label: "Worst" },
+];
+
+/** Three time guesses in hours, saved when a field is left; the expected time beside them. */
+function EstimateRow({ item, onUpdate }) {
+  const toText = (estimate) => Object.fromEntries(GUESSES.map((g) => [g.key, estimate?.[g.key] ?? ""]));
+  const [values, setValues] = useState(() => toText(item.estimate));
+  useEffect(() => {
+    setValues(toText(item.estimate));
+  }, [item.id, item.estimate]);
+
+  const commit = () => {
+    const likely = values.likely === "" ? null : Number(values.likely);
+    const next =
+      likely == null
+        ? null
+        : normaliseEstimate({
+            likely,
+            optimistic: values.optimistic === "" ? undefined : Number(values.optimistic),
+            pessimistic: values.pessimistic === "" ? undefined : Number(values.pessimistic),
+          });
+    if (JSON.stringify(next) === JSON.stringify(normaliseEstimate(item.estimate))) return;
+    onUpdate(item.id, { estimate: next });
+  };
+
+  const expected = expectedHours(item.estimate);
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <span className="text-sm font-semibold text-fg">Time</span>
+      {GUESSES.map((g) => (
+        <label key={g.key} className="flex items-center gap-1.5 text-xs text-fg-muted">
+          {g.label}
+          <input
+            type="number"
+            inputMode="decimal"
+            min="0"
+            max={LIMITS.estimateHours}
+            step="0.5"
+            value={values[g.key]}
+            onChange={(e) => setValues((prev) => ({ ...prev, [g.key]: e.target.value }))}
+            onBlur={commit}
+            onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()}
+            placeholder="–"
+            className="w-16 px-2 py-1 rounded-md bg-surface-2 border border-edge text-right text-sm text-fg tabular-nums outline-none focus:border-focus"
+          />
+          h
+        </label>
+      ))}
+      <span className="text-xs text-fg-muted tabular-nums">{expected != null ? `Expected ~${formatHours(expected)}` : ""}</span>
+      <HelpTip>
+        Hours of focused work: the best case, the most likely and the worst case. Expected = (best + 4 × likely + worst) / 6. Only
+        "likely" is needed; the others default to it.
+      </HelpTip>
+    </div>
   );
 }
 
@@ -252,6 +322,7 @@ export default function WorkItemDialog({
             placeholder="Describe the outcome, so it is clear when this is completed."
           />
         </Field>
+        <EstimateRow item={item} onUpdate={onUpdate} />
         <Field label="Notes and decisions">
           <textarea
             className={`${inputClass} min-h-[6rem] resize-y`}

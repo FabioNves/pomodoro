@@ -11,8 +11,21 @@ import mongoose from "mongoose";
 // the steps of an improvement loop (an id in Business.loops). `link` points
 // at a screen of the app that already does the work, and is where a future
 // module (CRM, Finance, Inventory…) attaches itself to an item.
+//
+// `estimate` is three guesses in hours (best case, most likely, worst case);
+// the expected time and its spread are worked out in engine.js, never
+// stored. `idea` is the BusinessIdea the item was planned from.
 
 export const WORK_ITEM_STATUS_VALUES = ["not_started", "in_progress", "completed"];
+
+export const estimateSchema = new mongoose.Schema(
+  {
+    optimistic: { type: Number, min: 0, max: 400 },
+    likely: { type: Number, min: 0, max: 400 },
+    pessimistic: { type: Number, min: 0, max: 400 },
+  },
+  { _id: false },
+);
 
 const businessWorkItemSchema = new mongoose.Schema(
   {
@@ -36,6 +49,8 @@ const businessWorkItemSchema = new mongoose.Schema(
       ),
       default: null,
     },
+    estimate: { type: estimateSchema, default: null },
+    idea: { type: mongoose.Schema.Types.ObjectId, ref: "BusinessIdea", default: null },
     startedAt: { type: Date, default: null },
     completedAt: { type: Date, default: null },
   },
@@ -43,5 +58,7 @@ const businessWorkItemSchema = new mongoose.Schema(
 );
 
 businessWorkItemSchema.index({ business: 1, phaseKey: 1, order: 1 });
+businessWorkItemSchema.index({ user: 1, status: 1 });
+businessWorkItemSchema.index({ idea: 1 });
 
 export default mongoose.models.BusinessWorkItem || mongoose.model("BusinessWorkItem", businessWorkItemSchema);

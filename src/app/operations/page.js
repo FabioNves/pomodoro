@@ -2,6 +2,8 @@
 
 // Operations: the running side of things, as sections in a sidebar like the
 // planner's. Business is the six-phase business workspace (admin only);
+// Inbox the ideas waiting to be planned, put off or dropped, with the
+// work-in-progress limits (admin only, it plans into Business);
 // Personal Budget the monthly money view (src/components/budget). The open
 // section is ?section= (absent means DEFAULT_SECTION); each section keeps the rest of the query for itself:
 // Business reads ?b= / ?phase= / ?item=, the budget ?view= / ?month= / ?year=.
@@ -11,6 +13,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { jwtDecode } from "jwt-decode";
 import Navbar from "@/components/Navbar";
 import BusinessApp from "@/components/business/BusinessApp";
+import InboxApp from "@/components/business/InboxApp";
 import BudgetApp from "@/components/budget/BudgetApp";
 import { LockedScreen } from "@/components/access/Gate";
 import { useAccess } from "@/lib/access/client";
@@ -23,7 +26,8 @@ const SECTIONS = [
     hint: "Define, build, launch, operate, measure and improve",
     feature: "business",
   },
-  { key: "budget", label: "Personal Budget", hint: "Income, expenses and investments", feature: "budget" },
+  { key: "inbox", label: "Inbox", hint: "New ideas, decided once a week", feature: "business" },
+  { key: "budget", label: "Personal Budget", short: "Budget", hint: "Income, expenses and investments", feature: "budget" },
 ];
 const DEFAULT_SECTION = "business";
 
@@ -75,7 +79,11 @@ function OperationsInner({ user, onLogout }) {
   );
 
   const main =
-    active?.key === "business" ? (
+    active?.key === "inbox" ? (
+      <LockedScreen feature="business" title="Inbox" description="New ideas wait here and are decided once a week.">
+        <InboxApp />
+      </LockedScreen>
+    ) : active?.key === "business" ? (
       <LockedScreen
         feature="business"
         title="Business"
@@ -113,7 +121,7 @@ function OperationsInner({ user, onLogout }) {
                   isActive ? "bg-primary-soft text-primary" : "text-fg-muted hover:bg-surface-hover"
                 }`}
               >
-                {s.label}
+                {s.short || s.label}
               </button>
             );
           })}

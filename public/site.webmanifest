@@ -43,6 +43,32 @@
   ],
   "shortcuts": [
     {
+      "name": "New note",
+      "short_name": "Note",
+      "description": "Write a note straight into the notebook",
+      "url": "/capture?mode=note",
+      "icons": [
+        {
+          "src": "/shortcuts/note-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "New idea",
+      "short_name": "Idea",
+      "description": "Drop an idea in the Operations inbox",
+      "url": "/capture?mode=idea",
+      "icons": [
+        {
+          "src": "/shortcuts/idea-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
       "name": "Start Timer",
       "short_name": "Timer",
       "description": "Start a Pomodoro session",
