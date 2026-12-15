@@ -18,6 +18,7 @@ import Dropdown from "@/components/ui/Dropdown";
 import { businessApi } from "@/lib/business/client";
 import { ideaStateOf, totalHours, formatHours } from "@/lib/business/engine";
 import { LIMITS } from "@/lib/business/phases";
+import { localDay, shortDate } from "@/lib/business/dates";
 import { ActionButton, Panel, Spinner, IconPlus, IconTrash, IconAlert } from "@/components/business/businessUi";
 import IdeaTasks, { HelpTip, savedTasks } from "@/components/business/IdeaTasks";
 
@@ -28,17 +29,6 @@ const VIEWS = [
   { key: "done", label: "Done" },
   { key: "dropped", label: "Dropped" },
 ];
-
-/** Today as "YYYY-MM-DD" in the user's own time zone. */
-function localDay(offsetDays = 0) {
-  const d = new Date();
-  d.setDate(d.getDate() + offsetDays);
-  const pad = (n) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-}
-
-const shortDate = (day) =>
-  day ? new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" }) : "";
 
 const EMPTY = { ideas: [], items: [], inProgress: [], businesses: [], limits: { wipItems: LIMITS.wipItems, wipIdeas: LIMITS.wipIdeas } };
 

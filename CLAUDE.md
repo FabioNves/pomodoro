@@ -391,6 +391,32 @@ README.md has the commands.
   `panels` in `phases.js`. `area.module` and `BusinessMetric.source` are
   where a future module (CRM, finance, inventory…) attaches; `link` on a
   work item points at a screen that already does the work.
+- **Inbox** (Operations section `inbox`, `InboxApp`): new ideas are written
+  down, not started. `BusinessIdea` stores only `inbox | planned | dropped`
+  and `revisitOn`; later / active / done come from `ideaStateOf()`. An idea's
+  `tasks` (with `after` = positions of earlier tasks) become work items and
+  dependencies through `POST /api/business/ideas/plan`.
+  `/api/business/ideas/breakdown` asks the AI for tasks and stores nothing,
+  like `/api/projects/suggest`. Remove tasks with `removeTask()`, which
+  re-points `after`. `/capture` (no navbar, a fixed full-screen layer) is
+  the quick note / idea page behind the manifest shortcuts "New note" and
+  "New idea".
+- Estimates: a work item's `estimate` is three guesses in hours
+  (`optimistic`, `likely`, `pessimistic`); expected time `(a+4m+b)/6` and
+  spread `(b−a)/6` are derived (`expectedHours`, `estimateSpread`), never
+  stored.
+- Work in progress: the server refuses a 4th item in progress across all
+  businesses (409 `{ code: "wip" }`) and planning a 3rd idea while 2 planned
+  ideas have open work (409 `{ code: "wip_ideas" }`). Limits are
+  `LIMITS.wipItems` / `LIMITS.wipIdeas` in `phases.js`.
+- **Plan** (Operations section `plan`, `PlanApp`): one Gantt chart of all
+  open work. `GET /api/business/schedule` returns the open items, their
+  dependencies and `BusinessPlanSettings` (hours a day, working days,
+  mode). The schedule is computed in the browser by `planSchedule()`: CPM
+  per business (`criticalPath`, forward and backward pass, slack), then
+  either `soloSchedule` (one person, one task at a time, work in progress
+  first, then least slack) or textbook parallel CPM. `workCalendar` turns
+  hours of work into days. Nothing about the schedule is stored.
 - `StatusPill` is `inline-flex` itself, so hide it with a wrapper
   (`<span className="hidden sm:inline-flex">`), not with `hidden` on the pill.
 - The main menu now has six tabs, which do not fit beside the logo and the

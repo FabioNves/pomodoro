@@ -468,3 +468,298 @@ export function removeTask(tasks = [], index) {
       }),
   );
 }
+
+/* ── critical path (CPM) ───────────────────────────────── */
+
+//   task   { id, hours }        hours of work (the PERT expected time)
+//   edge   { item, dependsOn }  as everywhere else
+//
+// Times are hours of work from "now", not dates; workCalendar() below turns
+// them into days. Completed work is not part of a plan: leave it out, and
+// leave out the edges to it (a done prerequisite holds nothing back).
+
+const EPS = 1e-6;
+
+/**
+ * The tasks in an order where every prerequisite comes first (Kahn). Edges
+ * that would close a loop are left out rather than failing the whole plan;
+ * the server refuses them anyway.
+ */
+function topoOrder(tasks, edges) {
+  const ids = new Set(tasks.map((t) => t.id));
+  const preds = new Map(tasks.map((t) => [t.id, []]));
+  const succs = new Map(tasks.map((t) => [t.id, []]));
+  for (const e of edges) {
+    if (!ids.has(e.item) || !ids.has(e.dependsOn) || e.item === e.dependsOn) continue;
+    if (preds.get(e.item).includes(e.dependsOn)) continue;
+    preds.get(e.item).push(e.dependsOn);
+    succs.get(e.dependsOn).push(e.item);
+  }
+  const indegree = new Map(tasks.map((t) => [t.id, preds.get(t.id).length]));
+  const queue = tasks.filter((t) => indegree.get(t.id) === 0).map((t) => t.id);
+  const order = [];
+  const placed = new Set();
+  while (order.length < tasks.length) {
+    if (!queue.length) {
+      // A loop: release the first task still waiting and drop its open edges.
+      const stuck = tasks.find((t) => !placed.has(t.id));
+      preds.set(stuck.id, preds.get(stuck.id).filter((p) => placed.has(p)));
+      queue.push(stuck.id);
+      continue;
+    }
+    const id = queue.shift();
+    if (placed.has(id)) continue;
+    placed.add(id);
+    order.push(id);
+    for (const next of succs.get(id)) {
+      indegree.set(next, indegree.get(next) - 1);
+      if (indegree.get(next) === 0) queue.push(next);
+    }
+  }
+  // Keep only the edges the order respects.
+  const position = new Map(order.map((id, i) => [id, i]));
+  for (const [id, list] of preds) preds.set(id, list.filter((p) => position.get(p) < position.get(id)));
+  for (const [id] of succs) succs.set(id, []);
+  for (const [id, list] of preds) for (const p of list) succs.get(p).push(id);
+  return { order, preds, succs };
+}
+
+/**
+ * The critical path method: a forward pass for the earliest start and finish
+ * of each task, a backward pass for the latest, and the slack between them.
+ * A task with no slack is critical: any delay to it delays the end.
+ *
+ * Returns { byId: Map(id → { es, ef, ls, lf, slack, critical }), length,
+ * order, critical: [ids on the critical path, in order] }.
+ */
+export function criticalPath(tasks = [], edges = []) {
+  const hours = new Map(tasks.map((t) => [t.id, Math.max(0, Number(t.hours) || 0)]));
+  const { order, preds, succs } = topoOrder(tasks, edges);
+  const byId = new Map();
+  for (const id of order) {
+    const es = Math.max(0, ...preds.get(id).map((p) => byId.get(p).ef));
+    byId.set(id, { es, ef: es + hours.get(id) });
+  }
+  const length = Math.max(0, ...[...byId.values()].map((t) => t.ef));
+  for (const id of [...order].reverse()) {
+    const node = byId.get(id);
+    const lf = Math.min(length, ...succs.get(id).map((s) => byId.get(s).ls));
+    node.lf = lf;
+    node.ls = lf - hours.get(id);
+    node.slack = Math.max(0, node.ls - node.es);
+    node.critical = node.slack < EPS;
+  }
+  return { byId, length, order, critical: order.filter((id) => byId.get(id).critical) };
+}
+
+/**
+ * One person, one task at a time: the order a single person works through
+ * the tasks, respecting prerequisites. Among the tasks that can go next,
+ * work already in progress comes first, then the one with the least slack
+ * (the critical path), then the earliest CPM start, then `rank`.
+ *
+ *   task  { id, hours, inProgress?, rank? }
+ *   cpm   Map(id → { es, slack }) from criticalPath (all businesses merged)
+ *
+ * Returns Map(id → { start, finish }) in hours of work from now, and the
+ * total.
+ */
+export function soloSchedule(tasks = [], edges = [], cpm = new Map()) {
+  const { preds } = topoOrder(tasks, edges);
+  const byId = new Map(tasks.map((t) => [t.id, t]));
+  const done = new Map();
+  const waiting = new Set(tasks.map((t) => t.id));
+  let cursor = 0;
+  const key = (id) => {
+    const t = byId.get(id);
+    const c = cpm.get(id) || { es: 0, slack: 0 };
+    return [t.inProgress ? 0 : 1, c.slack, c.es, t.rank ?? 0];
+  };
+  const before = (a, b) => {
+    const ka = key(a);
+    const kb = key(b);
+    for (let i = 0; i < ka.length; i += 1) if (Math.abs(ka[i] - kb[i]) > EPS) return ka[i] < kb[i];
+    return false;
+  };
+  while (waiting.size) {
+    let next = null;
+    for (const id of waiting) {
+      if (!preds.get(id).every((p) => done.has(p))) continue;
+      if (next === null || before(id, next)) next = id;
+    }
+    const hours = Math.max(0, Number(byId.get(next).hours) || 0);
+    done.set(next, { start: cursor, finish: cursor + hours });
+    cursor += hours;
+    waiting.delete(next);
+  }
+  return { byId: done, length: cursor };
+}
+
+/* ── work calendar ─────────────────────────────────────── */
+
+const DAY_MS = 86400000;
+const toUtc = (day) => Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)));
+const fromUtc = (ms) => new Date(ms).toISOString().slice(0, 10);
+
+/** "YYYY-MM-DD" + n calendar days. */
+export function addDays(day, n) {
+  return fromUtc(toUtc(day) + n * DAY_MS);
+}
+
+/** Whole calendar days from a to b ("YYYY-MM-DD"). */
+export function daysBetween(a, b) {
+  return Math.round((toUtc(b) - toUtc(a)) / DAY_MS);
+}
+
+/**
+ * Turns hours of work into dates. `hoursPerDay` is the focused time given to
+ * this work on a working day; `workdays` the weekdays that count (0 = Sunday
+ * … 6 = Saturday); `from` the first day ("YYYY-MM-DD").
+ *
+ * at(hours) → { day, offset } — the calendar day the work hour falls on,
+ * and its position as a fraction of calendar days from `from` (for drawing).
+ */
+export function workCalendar({ hoursPerDay = 4, workdays = [1, 2, 3, 4, 5], from }) {
+  const perDay = Number(hoursPerDay) > 0 ? Number(hoursPerDay) : 4;
+  const working = new Set(workdays.length ? workdays : [0, 1, 2, 3, 4, 5, 6]);
+  const isWorkday = (day) => working.has(new Date(toUtc(day)).getUTCDay());
+  // Calendar index of the n-th working day (0-based), cached as it grows.
+  const workIndex = [];
+  const nthWorkday = (n) => {
+    let index = workIndex.length ? workIndex[workIndex.length - 1] + 1 : 0;
+    while (workIndex.length <= n) {
+      if (isWorkday(addDays(from, index))) workIndex.push(index);
+      index += 1;
+    }
+    return workIndex[n];
+  };
+  /**
+   * `end` = true for a finish time: a task that ends exactly at the close of
+   * a day ends on that day, not at the start of the next.
+   */
+  const at = (hours, { end = false } = {}) => {
+    const h = Math.max(0, hours);
+    let n = Math.floor(h / perDay);
+    let frac = h / perDay - n;
+    if (end && frac < EPS && n > 0) {
+      n -= 1;
+      frac = 1;
+    }
+    const index = nthWorkday(n);
+    return { day: addDays(from, index), offset: index + frac };
+  };
+  return { at, isWorkday, hoursPerDay: perDay };
+}
+
+/* ── the plan across businesses ────────────────────────── */
+
+/**
+ * Everything the Plan (Gantt) screen draws, from the open work of every
+ * business. CPM runs per business (a business is one project; there are no
+ * prerequisites between businesses). Then either:
+ *   mode "solo"      one person does everything, one task at a time, in the
+ *                    order soloSchedule picks across all businesses
+ *   mode "parallel"  textbook CPM: every task starts at its earliest start,
+ *                    as if there were people enough to do them side by side
+ *
+ *   businesses  [{ id, name }]                     (their order is the rank)
+ *   items       [{ id, business, title, phase, status, estimate, order? }]
+ *   dependencies [{ item, dependsOn }]
+ *
+ * Completed items are left out, and with them the edges to them. Items with
+ * no estimate take no time and are counted in `missing`.
+ */
+export function planSchedule({ businesses = [], items = [], dependencies = [], mode = "solo", hoursPerDay = 4, workdays = [1, 2, 3, 4, 5], today }) {
+  const open = items.filter((item) => item.status !== "completed");
+  const openIds = new Set(open.map((item) => item.id));
+  const edges = dependencies.filter((d) => openIds.has(d.item) && openIds.has(d.dependsOn));
+  const rank = new Map(businesses.map((b, i) => [b.id, i]));
+  const hoursOfItem = (item) => expectedHours(item.estimate) ?? 0;
+
+  // CPM per business.
+  const cpm = new Map();
+  const lengthByBusiness = new Map();
+  for (const business of businesses) {
+    const tasks = open.filter((item) => item.business === business.id).map((item) => ({ id: item.id, hours: hoursOfItem(item) }));
+    const ids = new Set(tasks.map((t) => t.id));
+    const result = criticalPath(tasks, edges.filter((e) => ids.has(e.item)));
+    for (const [id, node] of result.byId) cpm.set(id, node);
+    lengthByBusiness.set(business.id, result.length);
+  }
+
+  // When each item happens, in hours of work from now.
+  let timing;
+  if (mode === "parallel") {
+    timing = new Map(open.map((item) => [item.id, { start: cpm.get(item.id)?.es ?? 0, finish: cpm.get(item.id)?.ef ?? 0 }]));
+  } else {
+    const tasks = open
+      .filter((item) => rank.has(item.business))
+      .map((item) => ({
+        id: item.id,
+        hours: hoursOfItem(item),
+        inProgress: item.status === "in_progress",
+        rank: rank.get(item.business) * 1e4 + (item.order ?? 0),
+      }));
+    timing = soloSchedule(tasks, edges, cpm).byId;
+  }
+
+  const calendar = workCalendar({ hoursPerDay, workdays, from: today });
+  const rows = open
+    .filter((item) => rank.has(item.business) && timing.has(item.id))
+    .map((item) => {
+      const node = cpm.get(item.id) || { es: 0, ef: 0, ls: 0, lf: 0, slack: 0, critical: false };
+      const { start, finish } = timing.get(item.id);
+      const hours = hoursOfItem(item);
+      const from = calendar.at(start);
+      const to = calendar.at(finish, { end: true });
+      return {
+        id: item.id,
+        business: item.business,
+        title: item.title,
+        phase: item.phase,
+        status: item.status,
+        hours,
+        missing: item.estimate == null,
+        es: node.es,
+        ef: node.ef,
+        ls: node.ls,
+        lf: node.lf,
+        slack: node.slack,
+        critical: node.critical,
+        start,
+        finish,
+        startDay: from.day,
+        endDay: to.day,
+        startOffset: from.offset,
+        endOffset: hours > 0 ? to.offset : from.offset,
+        // How far the item could slip without moving its business's end (parallel view).
+        slackEndOffset: mode === "parallel" && node.slack > EPS ? calendar.at(finish + node.slack, { end: true }).offset : null,
+      };
+    })
+    .sort((a, b) => (rank.get(a.business) - rank.get(b.business)) || a.start - b.start || a.es - b.es);
+
+  const perBusiness = businesses.map((business) => {
+    const mine = rows.filter((row) => row.business === business.id);
+    const finish = Math.max(0, ...mine.map((row) => row.finish));
+    return {
+      id: business.id,
+      name: business.name,
+      open: mine.length,
+      hours: Math.round(mine.reduce((sum, row) => sum + row.hours, 0) * 10) / 10,
+      critical: mine.filter((row) => row.critical).length,
+      missing: mine.filter((row) => row.missing).length,
+      cpmHours: lengthByBusiness.get(business.id) || 0,
+      finishDay: mine.length ? calendar.at(finish, { end: true }).day : null,
+    };
+  });
+  const end = Math.max(0, ...rows.map((row) => row.finish));
+  return {
+    rows,
+    businesses: perBusiness,
+    totalHours: Math.round(rows.reduce((sum, row) => sum + row.hours, 0) * 10) / 10,
+    missing: rows.filter((row) => row.missing).length,
+    finishDay: rows.length ? calendar.at(end, { end: true }).day : today,
+    days: Math.max(1, Math.ceil(Math.max(0, ...rows.map((row) => row.slackEndOffset ?? row.endOffset)))),
+    calendar,
+  };
+}
