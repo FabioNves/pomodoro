@@ -7,18 +7,24 @@
 // default: critical work first) or textbook CPM with everything at its
 // earliest start ("Parallel"). Hours of work become dates through the plan
 // settings (hours a day, working days), saved per user.
+//
+// PERT on top: the three time guesses of each item give every finish a
+// spread, so each business and the whole plan show a 90% date (the one to
+// promise) beside the expected one, drawn as a faint band; a business with a
+// "done by" date shows the chance of making it and a line on the chart.
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import Dropdown from "@/components/ui/Dropdown";
 import { businessApi } from "@/lib/business/client";
-import { planSchedule, addDays, formatHours } from "@/lib/business/engine";
+import { planSchedule, addDays, daysBetween, formatHours } from "@/lib/business/engine";
 import { phaseMeta } from "@/lib/business/phases";
 import { localDay, shortDate, weekdayDate } from "@/lib/business/dates";
 import { Segmented } from "@/components/notebook/notebookUi";
-import { ActionButton, Panel, Spinner, IconAlert } from "@/components/business/businessUi";
+import { ActionButton, Panel, Spinner, IconAlert, IconExternal } from "@/components/business/businessUi";
 import { HelpTip } from "@/components/business/IdeaTasks";
+import { OutLink } from "@/components/business/LinkField";
 
 const HOURS = [1, 2, 3, 4, 5, 6, 8].map((h) => ({ value: h, label: `${h} h a day` }));
 const WEEKS = [
@@ -36,6 +42,88 @@ function dayWidthFor(days) {
   if (days <= 21) return 40;
   if (days <= 60) return 24;
   return 14;
+}
+
+/** The chance of making a target, as words and a colour. */
+function chanceTone(chance) {
+  if (chance >= 0.9) return "border-success/40 bg-success/10 text-success";
+  if (chance >= 0.5) return "border-warning/40 bg-warning/10 text-warning";
+  return "border-danger/40 bg-danger/10 text-danger";
+}
+const chanceLine = (chance) => (chance >= 0.9 ? "bg-success" : chance >= 0.5 ? "bg-warning" : "bg-danger");
+const percent = (chance) => (chance > 0.995 ? ">99%" : chance < 0.005 ? "<1%" : `${Math.round(chance * 100)}%`);
+
+/** The "done by" date of a business: a chip with the chance, a date field while editing. */
+function TargetChip({ business, onSave }) {
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState("");
+  const skip = useRef(false);
+  const open = () => {
+    setValue(business.target || "");
+    skip.current = false;
+    setEditing(true);
+  };
+  // Saved when the field is left, so typing a year digit by digit does not save odd dates.
+  const commit = () => {
+    setEditing(false);
+    if (skip.current) return;
+    if (/^(19|20)\d{2}-\d{2}-\d{2}$/.test(value) && value !== business.target) onSave(value);
+  };
+  if (editing) {
+    return (
+      <span className="flex items-center gap-1">
+        <input
+          type="date"
+          autoFocus
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") e.currentTarget.blur();
+            if (e.key === "Escape") {
+              skip.current = true;
+              e.currentTarget.blur();
+            }
+          }}
+          className="px-2 py-0.5 rounded-md bg-surface-2 border border-edge text-xs text-fg outline-none focus:border-focus"
+          aria-label={`Done by date for ${business.name}`}
+        />
+        {business.target ? (
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              skip.current = true;
+            }}
+            onClick={() => {
+              setEditing(false);
+              onSave(null);
+            }}
+            className="px-2 py-0.5 rounded-md text-xs text-fg-muted hover:text-fg hover:bg-surface-hover"
+          >
+            Clear
+          </button>
+        ) : null}
+      </span>
+    );
+  }
+  if (!business.target) {
+    return (
+      <button type="button" onClick={open} className="px-2 py-0.5 rounded-full text-xs text-fg-subtle hover:text-fg hover:bg-surface-hover whitespace-nowrap">
+        + Done by…
+      </button>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={open}
+      className={`px-2 py-0.5 rounded-full border text-xs font-semibold whitespace-nowrap tabular-nums ${chanceTone(business.chance ?? 1)}`}
+      title={`Chance of being done by the end of ${weekdayDate(business.target)}`}
+    >
+      By {shortDate(business.target)} · {percent(business.chance ?? 1)}
+    </button>
+  );
 }
 
 function barTitle(row) {
@@ -68,6 +156,15 @@ export default function PlanApp() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const saveTarget = async (id, target) => {
+    try {
+      const res = await businessApi("/api/business", { method: "PATCH", body: { id, target } });
+      setData((prev) => ({ ...prev, businesses: prev.businesses.map((b) => (b.id === id ? { ...b, target: res.business.target } : b)) }));
+    } catch (e) {
+      toast.error(e.message || "Could not save the date.");
+    }
+  };
 
   const saveSettings = async (patch) => {
     const before = data.settings;
@@ -116,7 +213,17 @@ export default function PlanApp() {
 
   const { settings } = data;
   const visible = plan.rows.filter((row) => showMissing || !row.missing);
-  const days = Math.max(7, Math.ceil(Math.max(0, ...visible.map((r) => r.slackEndOffset ?? r.endOffset))) + 2);
+  const targetOffset = (day) => (day ? daysBetween(today, day) + 1 : null);
+  const days = Math.max(
+    7,
+    Math.ceil(
+      Math.max(
+        0,
+        ...visible.map((r) => r.slackEndOffset ?? r.endOffset),
+        ...plan.businesses.filter((b) => b.open).map((b) => Math.max(b.finish90Offset, Math.min(targetOffset(b.target) ?? 0, 400))),
+      ),
+    ) + 2,
+  );
   // Phones get narrower days, so more of the plan fits before scrolling.
   const narrow = typeof window !== "undefined" && window.innerWidth < 768;
   const dw = narrow ? Math.min(24, dayWidthFor(days)) : dayWidthFor(days);
@@ -151,11 +258,18 @@ export default function PlanApp() {
           />
         ) : null}
         <span className="flex-1" />
-        <span className="text-sm text-fg tabular-nums whitespace-nowrap">
-          Done <span className="font-semibold">{weekdayDate(plan.finishDay)}</span>
-          <span className="text-fg-muted">
-            {" "}
-            · ~{formatHours(plan.totalHours)}
+        <span className="flex flex-col md:items-end leading-tight tabular-nums whitespace-nowrap">
+          <span className="text-sm text-fg">
+            Done <span className="font-semibold" title={weekdayDate(plan.finishDay)}>{shortDate(plan.finishDay)}</span>
+            {plan.finish90Day !== plan.finishDay ? (
+              <span className="text-fg-muted">
+                {" "}
+                · 90% <span className="font-semibold text-fg" title={`90% sure to be done by ${weekdayDate(plan.finish90Day)}`}>{shortDate(plan.finish90Day)}</span>
+              </span>
+            ) : null}
+          </span>
+          <span className="text-xs text-fg-muted">
+            ~{formatHours(plan.totalHours)}
             {criticalCount ? ` · ${criticalCount} critical` : ""}
           </span>
         </span>
@@ -174,7 +288,9 @@ export default function PlanApp() {
         <HelpTip>
           Just me: you do one thing at a time, work in progress first, then whatever is on a critical path. Parallel: the textbook critical
           path method, every task at its earliest start, with its slack drawn faint behind it. Red bars are critical: a delay there moves
-          the end date. Items with no time estimate take no time, so the plan ends too early; give them a time in the work item.
+          the end date. The faint band after a business runs to its 90% date: give best and worst cases to items and the band shows how
+          sure the plan is; promise the 90% date, not the expected one. Set a &quot;done by&quot; date on a business to see the chance of
+          making it. Items with no time estimate take no time, so the plan ends too early; give them a time in the work item.
         </HelpTip>
       </Panel>
 
@@ -226,60 +342,73 @@ export default function PlanApp() {
                     if (!rows.length) return null;
                     const closed = collapsed[business.id];
                     return (
-                      <div key={business.id}>
-                        <button
-                          type="button"
-                          onClick={() => setCollapsed((prev) => ({ ...prev, [business.id]: !prev[business.id] }))}
-                          className="relative flex items-center w-full text-left border-b border-edge bg-surface-2/40 hover:bg-surface-hover"
-                          style={{ height: ROW }}
-                          aria-expanded={!closed}
-                        >
-                          <span
-                            className="sticky left-0 z-[5] shrink-0 h-full flex items-center gap-1.5 px-3 bg-surface border-r border-edge text-sm font-semibold text-fg"
+                      <div key={business.id} className="relative">
+                        <div className="relative flex items-center border-b border-edge bg-surface-2/40" style={{ height: ROW }}>
+                          <button
+                            type="button"
+                            onClick={() => setCollapsed((prev) => ({ ...prev, [business.id]: !prev[business.id] }))}
+                            className="sticky left-0 z-[5] shrink-0 h-full flex items-center gap-1.5 px-3 bg-surface hover:bg-surface-hover border-r border-edge text-sm font-semibold text-fg text-left"
                             style={{ width: "var(--gantt-label)" }}
+                            aria-expanded={!closed}
                           >
                             <span className={`text-fg-subtle text-xs transition-transform ${closed ? "-rotate-90" : ""}`} aria-hidden="true">
                               ▾
                             </span>
                             <span className="truncate">{business.name}</span>
+                          </button>
+                          <span className="flex items-center gap-2 pl-3 text-xs text-fg-muted whitespace-nowrap tabular-nums">
+                            <span>
+                              {rows.length} open · ~{formatHours(business.hours)} · done {shortDate(business.finishDay)}
+                              {business.finish90Day !== business.finishDay ? ` · 90% ${shortDate(business.finish90Day)}` : ""}
+                            </span>
+                            <TargetChip business={business} onSave={(target) => saveTarget(business.id, target)} />
+                            {business.link ? (
+                              <OutLink
+                                link={business.link}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs text-primary hover:bg-surface-hover max-w-[12rem]"
+                                aria-label={`Open ${business.link.label}`}
+                              />
+                            ) : null}
                           </span>
-                          <span className="pl-3 text-xs text-fg-muted whitespace-nowrap tabular-nums">
-                            {rows.length} open · ~{formatHours(business.hours)} · done {shortDate(business.finishDay)}
-                          </span>
-                        </button>
+                        </div>
                         {closed
                           ? null
                           : rows.map((row) => {
                               const left = row.startOffset * dw;
                               const barWidth = Math.max(row.hours > 0 ? 6 : 0, (row.endOffset - row.startOffset) * dw);
                               const tone = row.critical ? "bg-danger/85" : "bg-primary/70";
+                              const href = `/operations?section=business&b=${row.business}&phase=${row.phase}&item=${row.id}`;
                               return (
-                                <Link
-                                  key={row.id}
-                                  href={`/operations?section=business&b=${row.business}&phase=${row.phase}&item=${row.id}`}
-                                  className="relative flex items-center border-b border-edge/60 hover:bg-surface-hover group"
-                                  style={{ height: ROW }}
-                                  title={barTitle(row)}
-                                >
+                                <div key={row.id} className="relative flex items-center border-b border-edge/60 hover:bg-surface-hover group" style={{ height: ROW }}>
                                   <span
-                                    className="sticky left-0 z-[5] shrink-0 h-full flex items-center gap-2 px-3 bg-surface group-hover:bg-surface-hover border-r border-edge"
+                                    className="sticky left-0 z-[5] shrink-0 h-full flex items-center gap-1 pr-1 bg-surface group-hover:bg-surface-hover border-r border-edge"
                                     style={{ width: "var(--gantt-label)" }}
                                   >
-                                    <span
-                                      className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                                        row.status === "in_progress" ? "bg-primary" : row.critical ? "bg-danger" : "bg-edge"
-                                      }`}
-                                      aria-hidden="true"
-                                    />
-                                    <span className="truncate text-sm text-fg">{row.title}</span>
-                                    <span className="hidden md:inline ml-auto text-[11px] text-fg-subtle shrink-0">{phaseMeta(row.phase)?.name}</span>
+                                    <Link href={href} title={barTitle(row)} className="min-w-0 flex-1 h-full flex items-center gap-2 pl-3">
+                                      <span
+                                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                                          row.status === "in_progress" ? "bg-primary" : row.critical ? "bg-danger" : "bg-edge"
+                                        }`}
+                                        aria-hidden="true"
+                                      />
+                                      <span className="truncate text-sm text-fg">{row.title}</span>
+                                      <span className="hidden md:inline ml-auto text-[11px] text-fg-subtle shrink-0">{phaseMeta(row.phase)?.name}</span>
+                                    </Link>
+                                    {row.link ? (
+                                      <OutLink
+                                        link={row.link}
+                                        className="shrink-0 p-1 rounded-md text-fg-subtle hover:text-primary hover:bg-surface-2"
+                                        aria-label={`Open ${row.link.label}`}
+                                      >
+                                        <IconExternal className="w-3.5 h-3.5" />
+                                      </OutLink>
+                                    ) : null}
                                   </span>
-                                  <span className="relative h-full" style={{ width }}>
+                                  <Link href={href} tabIndex={-1} aria-hidden="true" title={barTitle(row)} className="relative h-full" style={{ width }}>
                                     {row.slackEndOffset != null ? (
                                       <span
                                         className="absolute top-1/2 -translate-y-1/2 h-2 rounded-full bg-fg-subtle/20"
                                         style={{ left: left + barWidth, width: Math.max(0, row.slackEndOffset * dw - left - barWidth) }}
-                                        aria-hidden="true"
                                       />
                                     ) : null}
                                     {row.hours > 0 ? (
@@ -293,13 +422,33 @@ export default function PlanApp() {
                                       <span
                                         className="absolute top-1/2 w-2.5 h-2.5 -translate-y-1/2 -translate-x-1/2 rotate-45 border-2 border-warning bg-surface"
                                         style={{ left: left + 5 }}
-                                        aria-label="No time estimate"
                                       />
                                     )}
-                                  </span>
-                                </Link>
+                                  </Link>
+                                </div>
                               );
                             })}
+                        {closed ? null : (
+                          // The business's end: a band from the expected date to the 90% date, and its "done by" line.
+                          <div
+                            className="absolute bottom-0 pointer-events-none"
+                            style={{ top: ROW, left: "var(--gantt-label)", width }}
+                            aria-hidden="true"
+                          >
+                            {business.finish90Offset - business.finishOffset > 0.02 ? (
+                              <div
+                                className="absolute inset-y-0 bg-fg/[0.08] border-r-2 border-dashed border-fg-subtle/60"
+                                style={{ left: business.finishOffset * dw, width: (business.finish90Offset - business.finishOffset) * dw }}
+                              />
+                            ) : null}
+                            {business.target && targetOffset(business.target) > 0 ? (
+                              <div
+                                className={`absolute inset-y-0 w-0.5 ${chanceLine(business.chance ?? 1)}`}
+                                style={{ left: Math.min(targetOffset(business.target), days) * dw - 1 }}
+                              />
+                            ) : null}
+                          </div>
+                        )}
                       </div>
                     );
                   })}

@@ -417,6 +417,16 @@ README.md has the commands.
   either `soloSchedule` (one person, one task at a time, work in progress
   first, then least slack) or textbook parallel CPM. `workCalendar` turns
   hours of work into days. Nothing about the schedule is stored.
+- **PERT dates**: every finish carries a sigma (hours) from the estimates'
+  variances ((b − a) / 6)²: summed in solo order, or along the longest
+  path in parallel (`pathVariance`). The 90% date is mean + `PERT_Z90` ×
+  sigma. `Business.target` ("YYYY-MM-DD", set in Edit business or the
+  Plan's "Done by" chip) gets `chance` = `chanceToFinish` against
+  `workCalendar().hoursUntil(target)`.
+- **Links out**: `Business.link` and `BusinessWorkItem.link` ({ label, href })
+  point to where the work happens (movez-studio, Lexis admin). `linkInput`
+  in `server.js` only accepts http(s) or same-site paths (`isSafeHref` in
+  `src/lib/business/links.js`); `LinkField` / `OutLink` show and edit them.
 - `StatusPill` is `inline-flex` itself, so hide it with a wrapper
   (`<span className="hidden sm:inline-flex">`), not with `hidden` on the pill.
 - The main menu now has six tabs, which do not fit beside the logo and the

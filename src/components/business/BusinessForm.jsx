@@ -9,6 +9,7 @@
 import React, { useState } from "react";
 import { BUSINESS_TYPES, BUSINESS_CURRENCIES, LIMITS, businessTypeMeta } from "@/lib/business/phases";
 import { ActionButton, Field, inputClass } from "@/components/business/businessUi";
+import { isSafeHref, linkLabel } from "@/lib/business/links";
 
 export default function BusinessForm({ initial = null, submitLabel = "Create business", onSubmit, onCancel = null }) {
   const editing = Boolean(initial);
@@ -16,23 +17,33 @@ export default function BusinessForm({ initial = null, submitLabel = "Create bus
   const [type, setType] = useState(initial?.type || "");
   const [description, setDescription] = useState(initial?.description || "");
   const [currency, setCurrency] = useState(initial?.currency || "EUR");
+  const [target, setTarget] = useState(initial?.target || "");
+  const [href, setHref] = useState(initial?.link?.href || "");
   const [busy, setBusy] = useState(false);
   const [touched, setTouched] = useState(false);
 
   const nameError = !name.trim() ? "Give the business a name." : "";
   const typeError = !editing && !type ? "Choose what kind of business it is." : "";
+  const hrefError = href.trim() && !isSafeHref(href.trim()) ? "Use a web address (https://…) or a page of this app (/…)." : "";
 
   const submit = async (e) => {
     e.preventDefault();
     setTouched(true);
-    if (nameError || typeError || busy) return;
+    if (nameError || typeError || hrefError || busy) return;
     setBusy(true);
     try {
       await onSubmit({
         name: name.trim(),
         description: description.trim(),
         currency,
-        ...(editing ? {} : { type }),
+        ...(editing
+          ? {
+              target: target || null,
+              link: href.trim()
+                ? { href: href.trim(), label: initial?.link?.href === href.trim() ? initial.link.label : linkLabel(href.trim()) }
+                : null,
+            }
+          : { type }),
       });
     } finally {
       setBusy(false);
@@ -107,6 +118,25 @@ export default function BusinessForm({ initial = null, submitLabel = "Create bus
           </select>
         </Field>
       </div>
+
+      {editing ? (
+        <div className="grid grid-cols-1 sm:grid-cols-[10rem_1fr] gap-3">
+          <Field label="Done by (optional)">
+            <input type="date" className={inputClass} value={target} onChange={(e) => setTarget(e.target.value)} data-testid="business-target" />
+          </Field>
+          <Field label="Where the work happens (optional)">
+            <input
+              className={inputClass}
+              value={href}
+              onChange={(e) => setHref(e.target.value)}
+              maxLength={300}
+              placeholder="https://… e.g. its movez-studio org or the Lexis admin"
+              aria-invalid={touched && !!hrefError}
+            />
+            {touched && hrefError ? <span className="block text-xs text-danger">{hrefError}</span> : null}
+          </Field>
+        </div>
+      ) : null}
 
       <div className="flex items-center justify-end gap-2 pt-1">
         {onCancel ? (

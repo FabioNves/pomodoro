@@ -648,7 +648,68 @@ export function workCalendar({ hoursPerDay = 4, workdays = [1, 2, 3, 4, 5], from
     const index = nthWorkday(n);
     return { day: addDays(from, index), offset: index + frac };
   };
-  return { at, isWorkday, hoursPerDay: perDay };
+  /** Hours of work there is time for from `from` to the end of `day`. */
+  const hoursUntil = (day) => {
+    const span = daysBetween(from, day);
+    let count = 0;
+    for (let i = 0; i <= span; i += 1) if (isWorkday(addDays(from, i))) count += 1;
+    return count * perDay;
+  };
+  return { at, hoursUntil, isWorkday, hoursPerDay: perDay };
+}
+
+/* ── PERT: how sure the dates are ──────────────────────── */
+//
+// Each estimate's spread (b − a) / 6 is a standard deviation; the variances
+// of tasks done one after another add up, and the total is roughly normal.
+// So a finish has a mean (the expected hours) and a sigma, and the date to
+// promise is the one with a 90% chance: mean + 1.2816 sigma.
+
+export const PERT_Z90 = 1.2816;
+
+/** The variance of an estimate, ((b − a) / 6)², 0 when there is none. */
+export function estimateVariance(estimate) {
+  const e = normaliseEstimate(estimate);
+  if (!e) return 0;
+  const sigma = (e.pessimistic - e.optimistic) / 6;
+  return sigma * sigma;
+}
+
+/** The standard normal cumulative distribution, P(Z ≤ z) (error < 1e-7). */
+export function normalCdf(z) {
+  if (!Number.isFinite(z)) return z > 0 ? 1 : 0;
+  const t = 1 / (1 + 0.2316419 * Math.abs(z));
+  const d = 0.3989422804014327 * Math.exp((-z * z) / 2);
+  const tail = d * t * (0.31938153 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429))));
+  return z >= 0 ? 1 - tail : tail;
+}
+
+/** The chance that work with this mean and sigma (hours) fits in `available` hours. */
+export function chanceToFinish(mean, sigma, available) {
+  if (!(sigma > EPS)) return mean <= available + EPS ? 1 : 0;
+  return normalCdf((available - mean) / sigma);
+}
+
+/**
+ * Textbook PERT for a network: the variance along the longest path into
+ * each task (where two paths tie, the less certain one). The end of the
+ * project has the largest of these among the tasks that finish last.
+ *
+ *   tasks [{ id, variance }]   cpm  Map(id → { es, ef }) from criticalPath
+ */
+export function pathVariance(tasks = [], edges = [], cpm = new Map()) {
+  const own = new Map(tasks.map((t) => [t.id, Math.max(0, Number(t.variance) || 0)]));
+  const { order, preds } = topoOrder(tasks, edges);
+  const result = new Map();
+  for (const id of order) {
+    const es = cpm.get(id)?.es ?? 0;
+    let best = 0;
+    for (const p of preds.get(id)) {
+      if (Math.abs((cpm.get(p)?.ef ?? 0) - es) < EPS) best = Math.max(best, result.get(p));
+    }
+    result.set(id, best + own.get(id));
+  }
+  return result;
 }
 
 /* ── the plan across businesses ────────────────────────── */
@@ -662,12 +723,17 @@ export function workCalendar({ hoursPerDay = 4, workdays = [1, 2, 3, 4, 5], from
  *   mode "parallel"  textbook CPM: every task starts at its earliest start,
  *                    as if there were people enough to do them side by side
  *
- *   businesses  [{ id, name }]                     (their order is the rank)
+ *   businesses  [{ id, name, target? }]   (their order is the rank; target
+ *               "YYYY-MM-DD" is the day the business should be done by)
  *   items       [{ id, business, title, phase, status, estimate, order? }]
  *   dependencies [{ item, dependsOn }]
  *
  * Completed items are left out, and with them the edges to them. Items with
  * no estimate take no time and are counted in `missing`.
+ *
+ * Each finish also has a PERT sigma (hours), so every business and the whole
+ * plan get a 90% date next to the expected one, and a business with a target
+ * date gets the chance of being done by it.
  */
 export function planSchedule({ businesses = [], items = [], dependencies = [], mode = "solo", hoursPerDay = 4, workdays = [1, 2, 3, 4, 5], today }) {
   const open = items.filter((item) => item.status !== "completed");
@@ -675,16 +741,25 @@ export function planSchedule({ businesses = [], items = [], dependencies = [], m
   const edges = dependencies.filter((d) => openIds.has(d.item) && openIds.has(d.dependsOn));
   const rank = new Map(businesses.map((b, i) => [b.id, i]));
   const hoursOfItem = (item) => expectedHours(item.estimate) ?? 0;
+  const varianceOf = new Map(open.map((item) => [item.id, estimateVariance(item.estimate)]));
 
   // CPM per business.
   const cpm = new Map();
   const lengthByBusiness = new Map();
+  // The variance of each item's finish: along its longest path (parallel)
+  // or of everything done before it and itself (solo, one person in turn).
+  const pathVar = new Map();
   for (const business of businesses) {
     const tasks = open.filter((item) => item.business === business.id).map((item) => ({ id: item.id, hours: hoursOfItem(item) }));
     const ids = new Set(tasks.map((t) => t.id));
-    const result = criticalPath(tasks, edges.filter((e) => ids.has(e.item)));
+    const own = edges.filter((e) => ids.has(e.item));
+    const result = criticalPath(tasks, own);
     for (const [id, node] of result.byId) cpm.set(id, node);
     lengthByBusiness.set(business.id, result.length);
+    if (mode === "parallel") {
+      const paths = pathVariance(tasks.map((t) => ({ id: t.id, variance: varianceOf.get(t.id) })), own, result.byId);
+      for (const [id, v] of paths) pathVar.set(id, v);
+    }
   }
 
   // When each item happens, in hours of work from now.
@@ -701,6 +776,11 @@ export function planSchedule({ businesses = [], items = [], dependencies = [], m
         rank: rank.get(item.business) * 1e4 + (item.order ?? 0),
       }));
     timing = soloSchedule(tasks, edges, cpm).byId;
+    let sum = 0;
+    for (const [id] of [...timing].sort((a, b) => a[1].start - b[1].start || a[1].finish - b[1].finish)) {
+      sum += varianceOf.get(id) || 0;
+      pathVar.set(id, sum);
+    }
   }
 
   const calendar = workCalendar({ hoursPerDay, workdays, from: today });
@@ -718,6 +798,7 @@ export function planSchedule({ businesses = [], items = [], dependencies = [], m
         title: item.title,
         phase: item.phase,
         status: item.status,
+        link: item.link || null,
         hours,
         missing: item.estimate == null,
         es: node.es,
@@ -728,6 +809,7 @@ export function planSchedule({ businesses = [], items = [], dependencies = [], m
         critical: node.critical,
         start,
         finish,
+        sigma: Math.sqrt(pathVar.get(item.id) || 0),
         startDay: from.day,
         endDay: to.day,
         startOffset: from.offset,
@@ -738,9 +820,19 @@ export function planSchedule({ businesses = [], items = [], dependencies = [], m
     })
     .sort((a, b) => (rank.get(a.business) - rank.get(b.business)) || a.start - b.start || a.es - b.es);
 
+  // The end of a set of rows: its expected hours and its sigma (the least
+  // certain of the rows that finish last), and the 90% hours.
+  const endOf = (list) => {
+    const finish = Math.max(0, ...list.map((row) => row.finish));
+    const sigma = Math.max(0, ...list.filter((row) => row.finish > finish - EPS).map((row) => row.sigma));
+    return { finish, sigma, finish90: finish + PERT_Z90 * sigma };
+  };
+
   const perBusiness = businesses.map((business) => {
     const mine = rows.filter((row) => row.business === business.id);
-    const finish = Math.max(0, ...mine.map((row) => row.finish));
+    const { finish, sigma, finish90 } = endOf(mine);
+    const target = /^\d{4}-\d{2}-\d{2}$/.test(business.target || "") ? business.target : null;
+    const available = target ? calendar.hoursUntil(target) : 0;
     return {
       id: business.id,
       name: business.name,
@@ -750,16 +842,26 @@ export function planSchedule({ businesses = [], items = [], dependencies = [], m
       missing: mine.filter((row) => row.missing).length,
       cpmHours: lengthByBusiness.get(business.id) || 0,
       finishDay: mine.length ? calendar.at(finish, { end: true }).day : null,
+      finishOffset: calendar.at(finish, { end: true }).offset,
+      sigma,
+      finish90Day: mine.length ? calendar.at(finish90, { end: true }).day : null,
+      finish90Offset: calendar.at(finish90, { end: true }).offset,
+      target,
+      link: business.link || null,
+      // The chance of being done by the end of the target day.
+      chance: target && mine.length ? chanceToFinish(finish, sigma, available) : null,
     };
   });
-  const end = Math.max(0, ...rows.map((row) => row.finish));
+  const end = endOf(rows);
   return {
     rows,
     businesses: perBusiness,
     totalHours: Math.round(rows.reduce((sum, row) => sum + row.hours, 0) * 10) / 10,
     missing: rows.filter((row) => row.missing).length,
-    finishDay: rows.length ? calendar.at(end, { end: true }).day : today,
-    days: Math.max(1, Math.ceil(Math.max(0, ...rows.map((row) => row.slackEndOffset ?? row.endOffset)))),
+    finishDay: rows.length ? calendar.at(end.finish, { end: true }).day : today,
+    sigma: end.sigma,
+    finish90Day: rows.length ? calendar.at(end.finish90, { end: true }).day : today,
+    days: Math.max(1, Math.ceil(Math.max(0, ...rows.map((row) => row.slackEndOffset ?? row.endOffset), ...perBusiness.map((b) => (b.open ? b.finish90Offset : 0))))),
     calendar,
   };
 }

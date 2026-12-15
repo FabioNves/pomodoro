@@ -30,8 +30,8 @@ export async function GET(req) {
   return run("GET schedule", async () => {
     await connectToDB();
     const [businesses, items, settings] = await Promise.all([
-      Business.find({ user: auth.userId }).sort({ createdAt: 1 }).select("name"),
-      BusinessWorkItem.find({ user: auth.userId, status: { $ne: "completed" } }).select("business title phaseKey status estimate order idea"),
+      Business.find({ user: auth.userId }).sort({ createdAt: 1 }).select("name target link"),
+      BusinessWorkItem.find({ user: auth.userId, status: { $ne: "completed" } }).select("business title phaseKey status estimate order idea link"),
       BusinessPlanSettings.findOne({ user: auth.userId }),
     ]);
     const ids = items.map((item) => item._id);
@@ -39,7 +39,12 @@ export async function GET(req) {
       ? await BusinessDependency.find({ user: auth.userId, item: { $in: ids }, dependsOn: { $in: ids } }).select("item dependsOn")
       : [];
     return Response.json({
-      businesses: businesses.map((b) => ({ id: String(b._id), name: b.name })),
+      businesses: businesses.map((b) => ({
+        id: String(b._id),
+        name: b.name,
+        target: b.target || null,
+        link: b.link?.href ? { label: b.link.label || "Open", href: b.link.href } : null,
+      })),
       items: items.map((item) => ({
         id: String(item._id),
         business: String(item.business),
@@ -49,6 +54,7 @@ export async function GET(req) {
         estimate: normaliseEstimate(item.estimate),
         order: item.order ?? 0,
         idea: item.idea ? String(item.idea) : null,
+        link: item.link?.href ? { label: item.link.label || "Open", href: item.link.href } : null,
       })),
       dependencies: dependencies.map((d) => ({ item: String(d.item), dependsOn: String(d.dependsOn) })),
       settings: settingsDto(settings),

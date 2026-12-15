@@ -15,6 +15,7 @@ import { PHASES, PHASE_KEYS, BUSINESS_TYPE_KEYS, BUSINESS_CURRENCIES, LIMITS } f
 import { blueprintFor } from "./blueprint";
 import { DEFAULT_METRICS } from "./metrics";
 import { buildGraph, blockersOf, normaliseEstimate } from "./engine";
+import { isSafeHref, linkLabel } from "./links";
 
 export const SIGN_IN = { signInMessage: "Sign in to use Business.", feature: "business" };
 
@@ -35,6 +36,21 @@ export const estimateInput = z
   .object({ optimistic: hours.optional(), likely: hours, pessimistic: hours.optional() })
   .nullable()
   .transform((value) => normaliseEstimate(value));
+
+/** A link out to where the work happens; null removes it. */
+export const linkInput = z
+  .object({
+    label: z.string().trim().max(60).optional(),
+    href: z.string().trim().max(300).refine(isSafeHref, "Use a web address (https://…) or a page of this app (/…)"),
+  })
+  .nullable()
+  .transform((value) => (value ? { label: value.label || linkLabel(value.href), href: value.href } : null));
+
+/** A day ("YYYY-MM-DD") or null. */
+export const dayInput = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "Use a date")
+  .nullable();
 
 /** A task of an idea's breakdown, as the browser sends it. */
 export const ideaTaskInput = z.object({
@@ -78,6 +94,8 @@ export function businessDto(business) {
     type: business.type || "other",
     description: business.description || "",
     currency: business.currency || "EUR",
+    target: business.target || null,
+    link: business.link?.href ? { label: business.link.label || "Open", href: business.link.href } : null,
     cycle: business.cycle || 1,
     loops: (business.loops || []).map((loop) => ({
       id: String(loop._id),

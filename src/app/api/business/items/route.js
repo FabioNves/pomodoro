@@ -15,6 +15,7 @@ import {
   areaName,
   descriptionText,
   estimateInput,
+  linkInput,
   run,
   apiError,
   assertBusiness,
@@ -86,7 +87,7 @@ export async function POST(req) {
   });
 }
 
-// PATCH /api/business/items  { id, title?, description?, notes?, area?, status?, estimate? }
+// PATCH /api/business/items  { id, title?, description?, notes?, area?, status?, estimate?, link? }
 // A status change to "in_progress" or "completed" is refused with 409
 // { code: "blocked", blockers } while a prerequisite is not completed, and
 // a change to "in_progress" with 409 { code: "wip", inProgress } while
@@ -104,13 +105,14 @@ export async function PATCH(req) {
       area: areaName.optional(),
       status: z.enum(STORED_STATUSES).optional(),
       estimate: estimateInput.optional(),
+      link: linkInput.optional(),
     }),
   );
   if (!body.ok) return body.response;
 
   return run("PATCH business item", async () => {
     await connectToDB();
-    const { id, title, description, notes, area, status, estimate } = body.data;
+    const { id, title, description, notes, area, status, estimate, link } = body.data;
     const item = await assertItem(auth.userId, id);
     const entries = [];
 
@@ -152,6 +154,7 @@ export async function PATCH(req) {
     if (notes !== undefined) item.notes = notes;
     if (area !== undefined) item.area = area;
     if (estimate !== undefined) item.estimate = estimate;
+    if (link !== undefined) item.link = link;
     await item.save();
 
     const activity = entries.length ? await logActivity(await assertBusiness(auth.userId, item.business), entries) : [];

@@ -29,6 +29,17 @@ const businessSchema = new mongoose.Schema(
     type: { type: String, default: "other" },
     description: { type: String, default: "", trim: true, maxlength: 1000 },
     currency: { type: String, default: "EUR" },
+    // The day it should be done by ("YYYY-MM-DD"): the Plan shows the chance
+    // of making it (PERT).
+    target: { type: String, default: null },
+    // Where the work on it happens (a movez-studio org, the Lexis admin…).
+    link: {
+      type: new mongoose.Schema(
+        { label: { type: String, maxlength: 60 }, href: { type: String, maxlength: 300 } },
+        { _id: false },
+      ),
+      default: null,
+    },
     cycle: { type: Number, default: 1 },
     loops: { type: [loopSchema], default: [] },
   },

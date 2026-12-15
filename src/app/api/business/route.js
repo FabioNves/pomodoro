@@ -11,6 +11,8 @@ import {
   businessType,
   businessCurrency,
   descriptionText,
+  dayInput,
+  linkInput,
   run,
   apiError,
   assertBusiness,
@@ -86,7 +88,7 @@ export async function POST(req) {
   });
 }
 
-// PATCH /api/business  { id, name?, description?, currency? }
+// PATCH /api/business  { id, name?, description?, currency?, target?, link? }
 // The type is not editable: it only decided what the business started with.
 export async function PATCH(req) {
   const auth = await requireUser(req, SIGN_IN);
@@ -98,18 +100,22 @@ export async function PATCH(req) {
       name: businessName.optional(),
       description: descriptionText.optional(),
       currency: businessCurrency.optional(),
+      target: dayInput.optional(),
+      link: linkInput.optional(),
     }),
   );
   if (!body.ok) return body.response;
 
   return run("PATCH business", async () => {
     await connectToDB();
-    const { id, name, description, currency } = body.data;
+    const { id, name, description, currency, target, link } = body.data;
     const business = await assertBusiness(auth.userId, id);
     const renamed = name !== undefined && name !== business.name;
     if (name !== undefined) business.name = name;
     if (description !== undefined) business.description = description;
     if (currency !== undefined) business.currency = currency;
+    if (target !== undefined) business.target = target;
+    if (link !== undefined) business.link = link;
     await business.save();
     const activity = renamed
       ? await logActivity(business, [{ type: "business_updated", title: `Renamed the business to ${business.name}` }])

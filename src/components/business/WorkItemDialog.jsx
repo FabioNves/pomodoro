@@ -7,7 +7,7 @@
 // thing that can actually be started.
 
 import React, { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import LinkField from "@/components/business/LinkField";
 import ModalShell from "@/components/planner/ModalShell";
 import Dropdown from "@/components/ui/Dropdown";
 import { LIMITS, areasOf, phaseMeta, phaseNumber, statusMeta } from "@/lib/business/phases";
@@ -29,7 +29,6 @@ import {
   StatusPill,
   inputClass,
   statusTextClass,
-  IconExternal,
   IconLock,
   IconTrash,
   IconUnlock,
@@ -135,7 +134,7 @@ function EstimateRow({ item, onUpdate }) {
       <span className="text-xs text-fg-muted tabular-nums">{expected != null ? `Expected ~${formatHours(expected)}` : ""}</span>
       <HelpTip>
         Hours of focused work: the best case, the most likely and the worst case. Expected = (best + 4 × likely + worst) / 6. Only
-        "likely" is needed; the others default to it.
+        &quot;likely&quot; is needed; the others default to it.
       </HelpTip>
     </div>
   );
@@ -334,12 +333,7 @@ export default function WorkItemDialog({
             data-testid="item-notes"
           />
         </Field>
-        {item.link?.href ? (
-          <Link href={item.link.href} className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary hover:underline underline-offset-2">
-            <IconExternal className="w-3.5 h-3.5" />
-            {item.link.label}
-          </Link>
-        ) : null}
+        <LinkField value={item.link} onSave={(link) => onUpdate(item.id, { link })} />
 
         {/* Dependencies */}
         <div className="space-y-2" data-testid="dialog-prerequisites">
