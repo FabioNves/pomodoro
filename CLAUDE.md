@@ -28,7 +28,7 @@ README.md has the commands.
   are shared with the browser), `src/lib/notebook/server.js`,
   `src/lib/business/server.js`, `src/lib/notebook/postsServer.js`,
   `src/lib/notebook/playlistsServer.js`,
-  `src/lib/notebook/r2.js`, `src/lib/integrations`, `src/models` and
+  `src/lib/notebook/r2.js`, `src/lib/notebook/webResearch.js`, `src/lib/integrations`, `src/models` and
   `src/proxy.js`; the static export drops `src/app/api` and `src/proxy.js`.
   Never import those modules from a page or component.
 - Routes that hold private data verify the session JWT with
@@ -75,6 +75,28 @@ README.md has the commands.
   `?view=posts`. Both load their own lists (they are not part of
   `GET /api/notebook`, which only returns their `counts`), so a big
   collection never slows the notes down.
+
+- **Subjects** are topics, folders are places: a note has one folder and
+  any number of subjects. The column lists the subjects under the folders
+  (`SubjectList`): opening one is All notes filtered by it (`?subject=`),
+  "+" makes one and opens it, and a note (tree row or card, the shared
+  `DRAG_TYPE` from `FolderTree`) dropped on a subject gets it without
+  moving. Do not make a folder per subject.
+- **AI notes** (feature `ai_notes`, in no plan yet, so admin only): "Plan
+  with AI" on a subject (`AiOutlineDialog`, `POST /api/notebook/ai/outline`)
+  suggests its fields and sub-fields; the user edits them, then
+  `POST /api/notebook/documents/structure` creates a note per field (sub-fields
+  as tabs) or one note with a tab per field. "Write with AI" in a note
+  (`AiWriteDialog`, `POST /api/notebook/ai/draft`) drafts the open tab from
+  the note, its tab path and the other tab titles; the editor adds it below
+  the text or replaces it and saves it like typing. The AI routes store
+  nothing. "Search the web" retrieves pages through MCP first
+  (`researchTopic()` in `src/lib/notebook/webResearch.js`, server only); the
+  model writes from them and cites ids, which become a Sources list. The
+  model returns limited Markdown, turned into note HTML by
+  `markdownToNoteHtml()` in `src/lib/notebook/aiNotes.js` (shared, tested in
+  `tests/notebook-ai-notes.test.mjs`), which escapes everything; prompts
+  live in `src/lib/ai/notes.js`.
 
 ## Quotes
 

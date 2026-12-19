@@ -4,7 +4,7 @@
 // lit hubs (core, halo and an orbit ring), notes hang off the subjects they
 // carry, and [[links]] between notes are the curved, dashed lines that carry
 // a moving signal when one end is in focus. Same physics as the first
-// BrainGraph: drag nodes, pan the canvas, scroll or pinch to zoom; click
+// The graph: drag nodes, pan the canvas, scroll or pinch to zoom; click
 // selects, double-click opens a note. The ref exposes zoomIn, zoomOut and fit
 // for the control dock; `onHover` reports the node under the pointer with its
 // place on screen, for the hover card. With reduced motion nothing animates
@@ -285,7 +285,9 @@ const NeuralGraph = forwardRef(function NeuralGraph({ nodes, edges, selectedId, 
     /* labels */
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
-    for (const n of s.nodes) {
+    // Note labels first, hub labels last, so a hub's name is never covered.
+    const order = [...s.nodes.filter((n) => n.kind !== "subject"), ...s.nodes.filter((n) => n.kind === "subject")];
+    for (const n of order) {
       const dim = focus && !near.has(n.id);
       const show =
         n.kind === "subject" || k >= 0.85 || n.id === s.hover || n.id === selectedRef.current || (focus && near.has(n.id));
@@ -349,7 +351,8 @@ const NeuralGraph = forwardRef(function NeuralGraph({ nodes, edges, selectedId, 
           d2 = 1;
         }
         const d = Math.sqrt(d2);
-        const minD = a.r + b.r + 18;
+        // Hubs keep a wider space around them, so their labels stay clear.
+        const minD = a.r + b.r + (a.kind === "subject" || b.kind === "subject" ? 40 : 22);
         let f = (REPULSION * alpha) / d2;
         if (d < minD) f += (minD - d) * 0.5 * alpha;
         const fx = (dx / d) * f;
@@ -369,7 +372,7 @@ const NeuralGraph = forwardRef(function NeuralGraph({ nodes, edges, selectedId, 
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const d = Math.max(1, Math.hypot(dx, dy));
-      const rest = e.kind === "subject" ? 90 : 70;
+      const rest = e.kind === "subject" ? 100 : 80;
       const f = (d - rest) * SPRING * alpha;
       const fx = (dx / d) * f;
       const fy = (dy / d) * f;

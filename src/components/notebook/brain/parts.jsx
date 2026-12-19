@@ -74,7 +74,11 @@ export function Legend() {
   return (
     <div className={`pointer-events-none inline-flex items-center gap-3 px-3 py-1.5 rounded-xl text-[11px] text-fg-muted ${glass}`}>
       <span className="inline-flex items-center gap-1.5">
-        <span className="w-2.5 h-2.5 rounded-full bg-accent shadow-[0_0_8px_var(--accent)]" /> Subject
+        <span
+          className="w-2.5 h-2.5 rounded-full shadow-[0_0_8px_var(--primary)]"
+          style={{ background: "conic-gradient(#60a5fa, #f472b6, #fbbf24, #34d399, #60a5fa)" }}
+        />{" "}
+        Subject
       </span>
       <span className="inline-flex items-center gap-1.5">
         <span className="w-2.5 h-2.5 rounded-full border-2 border-primary bg-surface grid place-items-center">
@@ -97,7 +101,7 @@ function DockButton({ label, onClick, active = false, children }) {
       aria-label={label}
       aria-pressed={active || undefined}
       onClick={onClick}
-      className={`w-9 h-9 grid place-items-center rounded-xl transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus/50 ${
+      className={`w-8 h-8 sm:w-9 sm:h-9 grid place-items-center rounded-xl transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-focus/50 ${
         active ? "text-primary bg-primary-soft shadow-[0_0_14px_-2px_var(--primary)]" : "text-fg-muted hover:text-fg hover:bg-surface-hover"
       }`}
     >
