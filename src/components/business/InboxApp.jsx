@@ -2,9 +2,10 @@
 
 // The ideas inbox, a section of Operations. New ideas are written down here
 // (or on the Capture page) instead of being started on the spot, and decided
-// once a week in the Weekly plan: planned into a business as work items,
-// put off, or dropped. The header shows the work-in-progress limits the
-// server holds to (LIMITS.wipItems work items, LIMITS.wipIdeas ideas).
+// once a week in the Weekly plan: planned into an area as a project (or a
+// quick job) of Planner tasks, put off, or dropped. The header shows the
+// work-in-progress limits the server holds to (LIMITS.wipItems tasks under
+// way, LIMITS.wipIdeas projects).
 //
 // Where an idea stands (inbox, later, active, done, dropped) is derived by
 // ideaStateOf in src/lib/business/engine.js; only inbox / planned / dropped
@@ -16,11 +17,12 @@ import toast from "react-hot-toast";
 import ModalShell from "@/components/planner/ModalShell";
 import Dropdown from "@/components/ui/Dropdown";
 import { businessApi } from "@/lib/business/client";
-import { ideaStateOf, totalHours, formatHours } from "@/lib/business/engine";
+import { ideaStateOf, ideaKindOf, totalHours, formatHours } from "@/lib/business/engine";
 import { LIMITS } from "@/lib/business/phases";
 import { localDay, shortDate } from "@/lib/business/dates";
 import { ActionButton, Panel, Spinner, IconPlus, IconTrash, IconAlert } from "@/components/business/businessUi";
 import IdeaTasks, { HelpTip, savedTasks } from "@/components/business/IdeaTasks";
+import { Segmented } from "@/components/notebook/notebookUi";
 
 const VIEWS = [
   { key: "inbox", label: "Inbox" },
@@ -30,7 +32,17 @@ const VIEWS = [
   { key: "dropped", label: "Dropped" },
 ];
 
-const EMPTY = { ideas: [], items: [], inProgress: [], businesses: [], limits: { wipItems: LIMITS.wipItems, wipIdeas: LIMITS.wipIdeas } };
+const KINDS = [
+  { value: "quick", label: "Quick job" },
+  { value: "project", label: "Project" },
+];
+const sizeOf = (tasks) => ideaKindOf(tasks, { quickHours: LIMITS.quickHours, quickTasks: LIMITS.quickTasks });
+
+// The area an idea is for: its own, else the area of its business.
+const areaOfIdea = (idea, areas) =>
+  idea.area || areas.find((a) => a.business && a.business.id === idea.business)?.id || (areas.length === 1 ? areas[0].id : null);
+
+const EMPTY = { ideas: [], items: [], inProgress: [], areas: [], businesses: [], limits: { wipItems: LIMITS.wipItems, wipIdeas: LIMITS.wipIdeas } };
 
 /* ── small parts ───────────────────────────────────────── */
 
@@ -50,7 +62,7 @@ function LimitChip({ label, used, limit }) {
   );
 }
 
-function IdeaRow({ idea, state, items, businessName, onOpen }) {
+function IdeaRow({ idea, state, items, placeName, onOpen }) {
   const planned = state === "active" || state === "done";
   const hours = totalHours(planned ? items : idea.tasks);
   const done = items.filter((item) => item.status === "completed").length;
@@ -79,7 +91,8 @@ function IdeaRow({ idea, state, items, businessName, onOpen }) {
             ) : (
               <span>No tasks yet</span>
             )}
-            {businessName ? <span className="truncate">{businessName}</span> : null}
+            {placeName ? <span className="truncate">{placeName}</span> : null}
+            {planned && idea.kind === "quick" ? <span>Quick job</span> : null}
             {state === "later" ? <span>Back {shortDate(idea.revisitOn)}</span> : null}
           </span>
         </span>
@@ -96,15 +109,17 @@ function IdeaRow({ idea, state, items, businessName, onOpen }) {
 /* ── one idea: edit, then decide ───────────────────────── */
 
 /**
- * The idea's title, notes, business and tasks as a draft, with the decision
+ * The idea's title, notes, area and tasks as a draft, with the decision
  * buttons underneath. Every action hands the draft over, so the parent can
- * save it and act in one go.
+ * save it and act in one go. `kind` (quick job or project) is only chosen
+ * here: null follows the size of the tasks.
  */
-function IdeaEditor({ idea, state, items, businesses, ideasFull, busy, onAction, onDraft }) {
+function IdeaEditor({ idea, state, items, areas, businesses, ideasFull, busy, onAction, onDraft }) {
   const [draft, setDraft] = useState(() => ({
     title: idea.title,
     notes: idea.notes,
-    business: idea.business || (businesses.length === 1 ? businesses[0].id : null),
+    area: areaOfIdea(idea, areas),
+    kind: null,
     tasks: idea.tasks,
   }));
   const planned = state === "active" || state === "done";
@@ -115,10 +130,12 @@ function IdeaEditor({ idea, state, items, businesses, ideasFull, busy, onAction,
   }, [draft, onDraft]);
 
   const set = (patch) => setDraft((prev) => ({ ...prev, ...patch }));
-  const act = (action, extra = {}) => onAction(action, { ...draft, tasks: savedTasks(draft.tasks) }, extra);
+  const kind = draft.kind || sizeOf(savedTasks(draft.tasks));
+  const act = (action, extra = {}) => onAction(action, { ...draft, kind, tasks: savedTasks(draft.tasks) }, extra);
 
   if (planned) {
-    const business = businesses.find((b) => b.id === idea.business);
+    const area = idea.area ? areas.find((a) => a.id === idea.area) : null;
+    const business = area ? null : businesses.find((b) => b.id === idea.business);
     return (
       <div className="space-y-3">
         {idea.notes ? <p className="text-sm text-fg-muted whitespace-pre-wrap">{idea.notes}</p> : null}
@@ -138,7 +155,14 @@ function IdeaEditor({ idea, state, items, businesses, ideasFull, busy, onAction,
             </li>
           ))}
         </ul>
-        {business ? (
+        {area ? (
+          <Link
+            href={`/operations?section=business2&area=${area.id}${idea.project ? `&project=${idea.project}` : ""}`}
+            className="inline-flex text-sm font-semibold text-primary hover:underline"
+          >
+            Open in {area.name}
+          </Link>
+        ) : business ? (
           <Link
             href={`/operations?section=business&b=${business.id}`}
             className="inline-flex text-sm font-semibold text-primary hover:underline"
@@ -168,14 +192,27 @@ function IdeaEditor({ idea, state, items, businesses, ideasFull, busy, onAction,
         aria-label="Notes"
       />
       <Dropdown
-        value={draft.business}
-        onChange={(value) => set({ business: value })}
-        options={businesses.map((b) => ({ value: b.id, label: b.name }))}
-        placeholder="Which business is it for?"
+        value={draft.area}
+        onChange={(value) => set({ area: value })}
+        options={areas.map((a) => ({ value: a.id, label: a.business && a.business.name !== a.name ? `${a.name} · ${a.business.name}` : a.name }))}
+        placeholder="Which area is it for?"
         label="For"
-        emptyText="No business yet"
+        emptyText="No area yet"
       />
-      <IdeaTasks idea={draft} tasks={draft.tasks} onChange={(tasks) => set({ tasks })} businessId={draft.business} />
+      <IdeaTasks
+        idea={draft}
+        tasks={draft.tasks}
+        onChange={(tasks) => set({ tasks })}
+        businessId={areas.find((a) => a.id === draft.area)?.business?.id || null}
+      />
+      <div className="flex items-center gap-2">
+        <Segmented value={kind} options={KINDS} onChange={(value) => set({ kind: value })} label="Plan it as" />
+        <HelpTip align="start">
+          A quick job is a short checklist: it skips the schedule (no Gantt dates to plan) and does not count toward the limit of{" "}
+          {LIMITS.wipIdeas} projects with open work. A project is planned, scheduled and followed through. The choice starts from the size
+          of the tasks: up to {LIMITS.quickTasks} tasks and {LIMITS.quickHours} hours is a quick job.
+        </HelpTip>
+      </div>
 
       <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-edge">
         {state === "dropped" ? (
@@ -196,16 +233,16 @@ function IdeaEditor({ idea, state, items, businesses, ideasFull, busy, onAction,
           </>
         )}
         <span className="flex-1" />
-        {ideasFull ? (
-          <span className="text-xs text-warning" title="Finish or drop an active idea first">
-            {LIMITS.wipIdeas} ideas already active
+        {ideasFull && kind !== "quick" ? (
+          <span className="text-xs text-warning" title="Finish or drop an active project first">
+            {LIMITS.wipIdeas} projects already active
           </span>
         ) : null}
         <ActionButton
           size="sm"
           tone="primary"
           busy={busy === "plan"}
-          disabled={ideasFull || !draft.title.trim()}
+          disabled={(ideasFull && kind !== "quick") || !draft.title.trim()}
           onClick={() => act("plan")}
         >
           Plan it
@@ -262,8 +299,11 @@ export default function InboxApp() {
     for (const idea of data.ideas) out[stateOf(idea)].push(idea);
     return out;
   }, [data.ideas, stateOf]);
-  const businessName = useMemo(() => new Map(data.businesses.map((b) => [b.id, b.name])), [data.businesses]);
-  const activeCount = groups.active.length;
+  const businessName = useMemo(() => new Map((data.businesses || []).map((b) => [b.id, b.name])), [data.businesses]);
+  const areaName = useMemo(() => new Map((data.areas || []).map((a) => [a.id, a.name])), [data.areas]);
+  const placeOf = (idea) => (idea.area && areaName.get(idea.area)) || businessName.get(idea.business) || "";
+  // Quick jobs do not count against the limit; projects do.
+  const activeCount = groups.active.filter((idea) => idea.kind !== "quick").length;
   const ideasFull = activeCount >= data.limits.wipIdeas;
   const openIdea = openId ? data.ideas.find((idea) => idea.id === openId) || null : null;
 
@@ -292,7 +332,7 @@ export default function InboxApp() {
     !!draft &&
     (draft.title.trim() !== idea.title ||
       draft.notes !== idea.notes ||
-      (draft.business || null) !== (idea.business || null) ||
+      (draft.area || null) !== (areaOfIdea(idea, data.areas || []) || null) ||
       JSON.stringify(savedTasks(draft.tasks)) !== JSON.stringify(idea.tasks));
 
   /** Saves the draft when it differs from what is stored. Returns the idea as stored, or null on failure. */
@@ -301,7 +341,7 @@ export default function InboxApp() {
     try {
       const res = await businessApi("/api/business/ideas", {
         method: "PATCH",
-        body: { id: idea.id, title: draft.title.trim(), notes: draft.notes, business: draft.business || null, tasks: savedTasks(draft.tasks) },
+        body: { id: idea.id, title: draft.title.trim(), notes: draft.notes, area: draft.area || null, tasks: savedTasks(draft.tasks) },
       });
       replaceIdea(res.idea);
       return res.idea;
@@ -318,21 +358,23 @@ export default function InboxApp() {
       const saved = await saveDraft(idea, draft);
       if (!saved) return false;
       if (action === "plan") {
-        const businessId = draft.business || (data.businesses.length === 1 ? data.businesses[0].id : null);
-        if (!businessId) {
-          toast.error(data.businesses.length ? "Choose the business it is for." : "Create a business first (Operations → Business).");
+        const areas = data.areas || [];
+        const areaId = draft.area || (areas.length === 1 ? areas[0].id : null);
+        if (!areaId) {
+          toast.error(areas.length ? "Choose the area it is for." : "Create an area first (a project in the Planner).");
           return false;
         }
-        const res = await businessApi("/api/business/ideas/plan", { method: "POST", body: { id: idea.id, businessId } });
+        const res = await businessApi("/api/business/ideas/plan", { method: "POST", body: { id: idea.id, areaId, kind: draft.kind } });
         setData((prev) => ({
           ...prev,
           ideas: prev.ideas.map((other) => (other.id === res.idea.id ? res.idea : other)),
           items: [
             ...prev.items,
-            ...res.items.map((item) => ({ id: item.id, idea: item.idea, title: item.title, status: item.status, estimate: item.estimate, business: res.idea.business, phase: item.phase })),
+            ...res.tasks.map((task) => ({ id: task.id, idea: res.idea.id, title: task.title, status: task.status, estimate: task.estimate, source: "task" })),
           ],
         }));
-        toast.success(`Planned as ${res.items.length} work item${res.items.length === 1 ? "" : "s"}.`, { id: "idea-decide" });
+        const n = res.tasks.length;
+        toast.success(`Planned as a ${res.project.kind === "quick" ? "quick job" : "project"} of ${n} task${n === 1 ? "" : "s"}.`, { id: "idea-decide" });
       } else if (action === "later") {
         const revisitOn = localDay(extra.days || 7);
         const res = await businessApi("/api/business/ideas", { method: "PATCH", body: { id: idea.id, revisitOn, status: "inbox" } });
@@ -441,11 +483,11 @@ export default function InboxApp() {
         </form>
         <div className="flex items-center gap-1.5 w-full sm:w-auto">
           <LimitChip label="Doing" used={data.inProgress.length} limit={data.limits.wipItems} />
-          <LimitChip label="Ideas" used={activeCount} limit={data.limits.wipIdeas} />
+          <LimitChip label="Projects" used={activeCount} limit={data.limits.wipIdeas} />
           <HelpTip>
-            Finish before you start. Doing: at most {data.limits.wipItems} work items can be in progress at once, across all businesses, and at
-            most {data.limits.wipIdeas} planned ideas can have open work. New ideas wait here and are decided once a week: plan, put
-            off or drop.
+            Finish before you start. Doing: at most {data.limits.wipItems} tasks can be under way at once, across all areas, and at most{" "}
+            {data.limits.wipIdeas} planned projects can have open work (quick jobs don&apos;t count). New ideas wait here and are decided
+            once a week: plan, put off or drop.
             {inProgressNames.length ? ` In progress now: ${inProgressNames.join(", ")}.` : ""}
           </HelpTip>
           <span className="flex-1 sm:w-1" />
@@ -485,7 +527,7 @@ export default function InboxApp() {
                 idea={idea}
                 state={view}
                 items={itemsByIdea.get(idea.id) || []}
-                businessName={businessName.get(idea.business) || ""}
+                placeName={placeOf(idea)}
                 onOpen={(i) => setOpenId(i.id)}
               />
             ))}
@@ -530,7 +572,8 @@ export default function InboxApp() {
               idea={openIdea}
               state={stateOf(openIdea)}
               items={itemsByIdea.get(openIdea.id) || []}
-              businesses={data.businesses}
+              areas={data.areas || []}
+              businesses={data.businesses || []}
               ideasFull={ideasFull}
               busy={busy}
               onDraft={onDraft}
@@ -571,7 +614,8 @@ export default function InboxApp() {
               idea={weeklyIdea}
               state={stateOf(weeklyIdea)}
               items={itemsByIdea.get(weeklyIdea.id) || []}
-              businesses={data.businesses}
+              areas={data.areas || []}
+              businesses={data.businesses || []}
               ideasFull={ideasFull}
               busy={busy}
               onDraft={onDraft}
@@ -587,8 +631,8 @@ export default function InboxApp() {
             <div className="py-8 text-center space-y-3">
               <p className="text-base font-semibold text-fg">Inbox decided.</p>
               <p className="text-sm text-fg-muted">
-                {activeCount} of {data.limits.wipIdeas} ideas active, {data.inProgress.length} of {data.limits.wipItems} work items in
-                progress.
+                {activeCount} of {data.limits.wipIdeas} projects active, {data.inProgress.length} of {data.limits.wipItems} tasks under
+                way.
               </p>
               <ActionButton tone="primary" onClick={closeWeekly}>
                 Done

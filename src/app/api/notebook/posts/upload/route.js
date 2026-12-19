@@ -17,7 +17,8 @@ import { storageLimits, storageUsed, sweepOrphanFiles, deleteFiles, fileInUse, s
 // The last chunk also moves a finished file to R2 (up to NOTEBOOK_POST_MAX_MB).
 export const maxDuration = 300;
 
-// POST /api/notebook/posts/upload  { name, mime, size }  -> { fileId, chunkSize, chunkCount }
+// POST /api/notebook/posts/upload  { name, mime, size, use? }  -> { fileId, chunkSize, chunkCount }
+// use "note": an image for a note (images only).
 export async function POST(req) {
   const auth = await requireUser(req, SIGN_IN);
   if (!auth.ok) return auth.response;
@@ -27,13 +28,17 @@ export async function POST(req) {
       name: z.string().trim().max(POST_LIMITS.fileName).optional(),
       mime: z.string().trim().toLowerCase().max(100),
       size: z.number().int().min(1),
+      use: z.enum(["post", "note"]).optional(),
     }),
   );
   if (!body.ok) return body.response;
 
   return run("POST posts/upload", async () => {
     await connectToDB();
-    const { name = "", mime, size } = body.data;
+    const { name = "", mime, size, use = "post" } = body.data;
+    if (use === "note" && !IMAGE_TYPES.includes(mime)) {
+      throw apiError(415, "Only images can go into a note");
+    }
     if (![...IMAGE_TYPES, ...VIDEO_TYPES].includes(mime)) {
       throw apiError(415, "Only images and videos can be saved as posts");
     }
@@ -51,6 +56,7 @@ export async function POST(req) {
       name,
       mime,
       size,
+      use,
       chunkSize: limits.chunkSize,
       chunkCount: Math.ceil(size / limits.chunkSize),
     });

@@ -4,15 +4,29 @@ import Business from "@/models/Business";
 import BusinessWorkItem from "@/models/BusinessWorkItem";
 import BusinessDependency from "@/models/BusinessDependency";
 import BusinessPlanSettings from "@/models/BusinessPlanSettings";
+import Project from "@/models/Project";
+import ProjectMilestone from "@/models/ProjectMilestone";
+import Task from "@/models/Task";
 import { requireUser } from "@/lib/sessionAuth";
 import { validateJsonBody } from "@/utils/apiValidation";
-import { SIGN_IN, run } from "@/lib/business/server";
+import { SIGN_IN, run, taskStatusOf } from "@/lib/business/server";
 import { normaliseEstimate } from "@/lib/business/engine";
+import { buildPlanGroups } from "@/lib/business/planGroups";
 
-// The Plan (Gantt) across all of a user's businesses: the open work items,
-// the prerequisites between them and the plan settings. The schedule itself
-// (critical path, dates) is worked out in the browser by planSchedule() in
-// src/lib/business/engine.js, so a setting changes the chart at once.
+// The Plan (Gantt) across all of a user's areas: the open planned tasks of
+// each area (Planner projects), its projects (milestones), the classic
+// business work items not moved to the Planner yet, the prerequisites
+// between them and the plan settings. Grouping rules: buildPlanGroups in
+// src/lib/business/planGroups.js. The schedule itself (critical path,
+// dates) is worked out in the browser by planSchedule() in engine.js, so a
+// setting changes the chart at once.
+//
+// → { businesses: [{ id, name, kind: "area"|"business", areaId, businessId,
+//       businessName, currency, target, link, studioOrg }],
+//     projects: [{ id, business, name, kind, target }],
+//     items: [{ id, source: "task"|"item", business, project, title, phase,
+//       status, estimate, crash, order, idea, link, areaId, businessId }],
+//     dependencies: [{ item, dependsOn }], settings }
 
 const DEFAULTS = { hoursPerDay: 4, workdays: [1, 2, 3, 4, 5], mode: "solo" };
 
@@ -21,6 +35,9 @@ const settingsDto = (doc) => ({
   workdays: doc?.workdays?.length ? [...doc.workdays] : DEFAULTS.workdays,
   mode: doc?.mode || DEFAULTS.mode,
 });
+const linkOf = (link) => (link?.href ? { label: link.label || "Open", href: link.href } : null);
+const crashOf = (crash) => (crash?.hours != null ? { hours: crash.hours, cost: crash.cost ?? null } : null);
+const dayOf = (date) => (date ? new Date(date).toISOString().slice(0, 10) : null);
 
 // GET /api/business/schedule
 export async function GET(req) {
@@ -29,21 +46,44 @@ export async function GET(req) {
 
   return run("GET schedule", async () => {
     await connectToDB();
-    const [businesses, items, settings] = await Promise.all([
-      Business.find({ user: auth.userId }).sort({ createdAt: 1 }).select("name target link"),
-      BusinessWorkItem.find({ user: auth.userId, status: { $ne: "completed" } }).select("business title phaseKey status estimate order idea link"),
+    const [areas, businesses, items, settings, tasks, milestones] = await Promise.all([
+      Project.find({ user: auth.userId, isTemporary: { $ne: true } }).sort({ createdAt: 1 }).select("name"),
+      Business.find({ user: auth.userId }).sort({ createdAt: 1 }).select("name currency target link studioOrg area"),
+      BusinessWorkItem.find({ user: auth.userId, status: { $ne: "completed" }, movedTo: null }).select(
+        "business title phaseKey status estimate crash order idea link",
+      ),
       BusinessPlanSettings.findOne({ user: auth.userId }),
+      Task.find({ user: auth.userId, completed: false }).select("project milestone topic title startedAt completed estimate crash order idea link waitsOn"),
+      ProjectMilestone.find({ user: auth.userId }).sort({ order: 1, createdAt: 1 }).select("name project kind endDate"),
     ]);
     const ids = items.map((item) => item._id);
-    const dependencies = ids.length
+    const itemEdges = ids.length
       ? await BusinessDependency.find({ user: auth.userId, item: { $in: ids }, dependsOn: { $in: ids } }).select("item dependsOn")
       : [];
-    return Response.json({
+    const plan = buildPlanGroups({
+      areas: areas.map((a) => ({ id: String(a._id), name: a.name })),
       businesses: businesses.map((b) => ({
         id: String(b._id),
         name: b.name,
+        area: b.area || null,
+        currency: b.currency || "EUR",
         target: b.target || null,
-        link: b.link?.href ? { label: b.link.label || "Open", href: b.link.href } : null,
+        studioOrg: b.studioOrg || null,
+        link: linkOf(b.link),
+      })),
+      tasks: tasks.map((t) => ({
+        id: String(t._id),
+        area: String(t.project),
+        project: t.milestone ? String(t.milestone) : null,
+        topic: t.topic || null,
+        title: t.title,
+        status: taskStatusOf(t),
+        estimate: normaliseEstimate(t.estimate),
+        crash: crashOf(t.crash),
+        order: t.order ?? 0,
+        idea: t.idea || null,
+        link: linkOf(t.link),
+        waitsOn: (t.waitsOn || []).map(String),
       })),
       items: items.map((item) => ({
         id: String(item._id),
@@ -52,13 +92,15 @@ export async function GET(req) {
         phase: item.phaseKey,
         status: item.status,
         estimate: normaliseEstimate(item.estimate),
+        crash: crashOf(item.crash),
         order: item.order ?? 0,
         idea: item.idea ? String(item.idea) : null,
-        link: item.link?.href ? { label: item.link.label || "Open", href: item.link.href } : null,
+        link: linkOf(item.link),
       })),
-      dependencies: dependencies.map((d) => ({ item: String(d.item), dependsOn: String(d.dependsOn) })),
-      settings: settingsDto(settings),
+      milestones: milestones.map((m) => ({ id: String(m._id), area: String(m.project), name: m.name, kind: m.kind || "project", target: dayOf(m.endDate) })),
+      itemEdges: itemEdges.map((d) => ({ item: String(d.item), dependsOn: String(d.dependsOn) })),
     });
+    return Response.json({ ...plan, settings: settingsDto(settings) });
   });
 }
 

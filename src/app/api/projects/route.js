@@ -55,6 +55,8 @@ const patchProjectSchema = z.object({
   headerColor: headerColorSchema,
   startDate: dateSchema.optional(),
   endDate: dateSchema.optional(),
+  // The movez-studio org id this area is connected to; null disconnects.
+  studioOrg: z.string().trim().min(1).max(40).nullable().optional(),
 });
 
 const toDate = (v) => (v ? new Date(v) : null);
@@ -117,7 +119,7 @@ export async function PATCH(req) {
     const identityValidation = await validateIdentityHeaders(req);
     if (!identityValidation.ok) return identityValidation.response;
 
-    const { id, name, description, headerColor, startDate, endDate } = body.data;
+    const { id, name, description, headerColor, startDate, endDate, studioOrg } = body.data;
     const identQuery = identityQuery(identityValidation.data);
     const has = (k) => Object.prototype.hasOwnProperty.call(body.data, k);
 
@@ -152,6 +154,7 @@ export async function PATCH(req) {
           ...(description !== undefined ? { description } : {}),
           ...(has("startDate") ? { startDate: toDate(startDate) } : {}),
           ...(has("endDate") ? { endDate: toDate(endDate) } : {}),
+          ...(has("studioOrg") ? { studioOrg: studioOrg || null } : {}),
         },
       },
       { new: true }

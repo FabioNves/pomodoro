@@ -50,13 +50,13 @@ function StudioConnection() {
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
           <p className="font-medium text-sm text-fg">Movez Studio</p>
-          <p className="text-xs text-fg-muted">Allow Movez Studio to read my saved posts and Instagram bookmarks, as inspiration. Read only.</p>
+          <p className="text-xs text-fg-muted">Allow Movez Studio to read my saved posts and Instagram bookmarks as inspiration, to make an area for each organization I create there, and to show each connected area its Studio details (mission, vision, functions).</p>
           <p className="text-xs text-fg-subtle mt-1">
             Studio signs in through the Movez hub with your Studio email{data?.email ? <> (<span className="text-fg">{data.email}</span>)</> : null}, so there is no key to copy.
             {data?.enabled ? <> Last read by Studio: {when(data.lastReadAt)}.</> : null}
           </p>
         </div>
-        <Toggle checked={!!data?.enabled} onChange={(on) => !busy && save({ enabled: on })} label="Allow Movez Studio to read my saved posts and Instagram bookmarks" />
+        <Toggle checked={!!data?.enabled} onChange={(on) => !busy && save({ enabled: on })} label="Allow Movez Studio" />
       </div>
       {data && (
         <div className="space-y-2 border-t border-edge pt-3">

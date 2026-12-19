@@ -18,6 +18,9 @@ const notebookPostFileSchema = new mongoose.Schema(
     // object `key` in the POMODRIVE_R2_BUCKET bucket, once the upload is complete).
     storage: { type: String, enum: ["db", "r2"], default: "db" },
     key: { type: String, default: "" },
+    // "post": a saved post's media; "note": an image pasted into a note (the
+    // note's HTML holds <img data-nb-file="id">, see src/lib/notebook/noteImages.js).
+    use: { type: String, enum: ["post", "note"], default: "post" },
   },
   { timestamps: true },
 );

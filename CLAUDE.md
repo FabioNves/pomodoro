@@ -317,6 +317,21 @@ README.md has the commands.
   `src/lib/integrations/studioItems.js` (tests in `tests/integrations.test.mjs`);
   the Studio side is coded against that shape, so change both together.
 
+- **Areas ↔ Studio organizations**: an area (`Project`) has `studioOrg`
+  (a movez-studio org id, or null), set on the area page (`StudioPill` in
+  `src/components/planner/StudioAreaLink.jsx`, PATCH `/api/projects`) or by
+  Studio when it creates an org: `POST /api/integrations/studio/areas
+  { orgId, name }` (hub token with scope `areas:write`, `AREAS_SCOPE`;
+  feature `planner`) keeps the area already connected, else connects a
+  same-name area without an org, else makes one. Every Studio feature here
+  is per account and needs "Allow Movez Studio" on: `studioOrgsFor()`
+  (`src/lib/integrations/studioOrgs.js`) answers `not_connected` otherwise,
+  and asks the status feed for the own email, then the extra Studio emails.
+  `GET /api/studio/orgs` (planner) and `GET /api/business/studio` both use
+  it. The org's `profile` (mission, vision, values, functions…) is Studio's,
+  shown read only (`StudioDetails`); function ids are in
+  `src/lib/business/functions.js`, the same list as Studio's.
+
 ## Sharing to PomoDRIVE
 
 - Android: PomoDRIVE is in the share sheet for links, text, images and videos
@@ -427,6 +442,37 @@ README.md has the commands.
   point to where the work happens (movez-studio, Lexis admin). `linkInput`
   in `server.js` only accepts http(s) or same-site paths (`isSafeHref` in
   `src/lib/business/links.js`); `LinkField` / `OutLink` show and edit them.
+- **movez-studio status** (read only): `GET /api/business/studio` asks the
+  hub's `GET /api/v1/status?email=` (app key with scope `status:read`;
+  `HUB_STATUS_URL`/`HUB_STATUS_API_KEY`, falling back to the news hub
+  ones) via `src/lib/business/studioStatus.js`, cached a minute. A business
+  maps to an org by `Business.studioOrg` (id, or "none"), else by name
+  (`studioOrgFor` in `studio.js`). Not connected is not an error: the Plan
+  just shows no Studio chip.
+- **Crashing** (Plan → Speed up, when a done-by chance is under 90%):
+  `crashPlan()` rushes a business's items one hour at a time where an hour
+  of the 90% end costs least, re-running `planSchedule` each step.
+  `BusinessWorkItem.crash` = { hours (fastest), cost (extra) }; without it
+  the best case counts, at an unknown cost, tried last.
+- **Areas → projects → tasks** (Business v2, section `business2`; the
+  classic Business page stays as it was). An **area** is a Planner `Project`
+  (Lexis Hub, UniEuropeia, My tasks); a business may be linked to one
+  (`Business.area`, one business per area). A **project** is a
+  `ProjectMilestone` of the area, with `goal` and `kind` ("project": plan →
+  schedule → control; "quick": a checklist, no schedule, not counted against
+  `LIMITS.wipIdeas`). A **task** is a Planner `Task` of the area, optionally
+  of a milestone, with `estimate`, `crash`, `waitsOn` (same area, no loops),
+  `startedAt` (in progress = started, not completed; `taskStatusOf`),
+  `topic` (the area's standing work: definition, legal… —
+  `src/lib/business/topics.js`), `link`, `idea`, `movedFrom`. APIs:
+  `/api/business/areas`, `/api/business/projects?area=`,
+  `/api/business/tasks`, `/api/business/move` (classic work items → Planner
+  tasks, non-destructive: `BusinessWorkItem.movedTo`). The project step is
+  derived (`projectStepOf`); hours really spent come from timer sessions on
+  the area whose tasks belong to the project (`minutesByProject`). The
+  in-progress limit counts work items and started tasks together
+  (`underWayFor`). Planning an Inbox idea creates a milestone + tasks in an
+  area (`ideaKindOf` picks quick or project).
 - `StatusPill` is `inline-flex` itself, so hide it with a wrapper
   (`<span className="hidden sm:inline-flex">`), not with `hidden` on the pill.
 - The main menu now has six tabs, which do not fit beside the logo and the

@@ -231,6 +231,12 @@ export const LIMITS = {
   // work. Finishing beats starting.
   wipItems: 3,
   wipIdeas: 2,
+  // A planned idea this small is a quick job (a checklist, no schedule) and
+  // does not count against wipIdeas: at most this many hours and tasks.
+  quickHours: 4,
+  quickTasks: 5,
+  projectName: 120,
+  goal: 1000,
   ideas: 300,
   tasksPerIdea: 30,
   // An estimate is hours of work, at most a month of full days.

@@ -36,6 +36,12 @@ const businessIdeaSchema = new mongoose.Schema(
     title: { type: String, required: true, trim: true, maxlength: 160 },
     notes: { type: String, default: "", maxlength: 5000 },
     business: { type: mongoose.Schema.Types.ObjectId, ref: "Business", default: null },
+    // Set when planned: the area (Planner project id) and the project
+    // (milestone id) it became.
+    area: { type: String, default: null },
+    project: { type: String, default: null },
+    // Set when planned: "quick" (a short checklist) or "project".
+    kind: { type: String, enum: ["project", "quick"], default: null },
     status: { type: String, enum: IDEA_STATUS_VALUES, default: "inbox" },
     revisitOn: { type: String, default: null }, // "YYYY-MM-DD"
     tasks: { type: [ideaTaskSchema], default: [] },

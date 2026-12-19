@@ -5,7 +5,7 @@
 
 import React, { useMemo } from "react";
 import { folderChildren, folderSubtreeIds } from "@/lib/notebook/tree";
-import { ActionButton, IconCheck, IconFolder, IconNotebook, Modal } from "@/components/notebook/notebookUi";
+import { ActionButton, FolderIcon, IconCheck, IconNotebook, Modal } from "@/components/notebook/notebookUi";
 
 export default function MoveDialog({
   open,
@@ -31,7 +31,7 @@ export default function MoveDialog({
     return out;
   }, [open, folderIndex, excludeFolderId]);
 
-  const Row = ({ id, label, depth, Icon }) => {
+  const Row = ({ id, label, depth, icon }) => {
     const current = (currentFolderId || null) === (id || null);
     return (
       <button
@@ -43,7 +43,7 @@ export default function MoveDialog({
         }`}
         style={{ paddingLeft: `${depth * 16 + 10}px` }}
       >
-        <Icon className="w-4 h-4 shrink-0" />
+        {icon}
         <span className="flex-1 min-w-0 truncate">{label}</span>
         {current ? <IconCheck className="w-4 h-4" /> : null}
       </button>
@@ -58,9 +58,9 @@ export default function MoveDialog({
       footer={<ActionButton onClick={onClose}>Cancel</ActionButton>}
     >
       <div className="space-y-0.5 -mx-1">
-        <Row id={null} label="Top level" depth={0} Icon={IconNotebook} />
+        <Row id={null} label="Top level" depth={0} icon={<IconNotebook className="w-4 h-4 shrink-0" />} />
         {rows.map(({ folder, depth }) => (
-          <Row key={folder.id} id={folder.id} label={folder.name} depth={depth + 1} Icon={IconFolder} />
+          <Row key={folder.id} id={folder.id} label={folder.name} depth={depth + 1} icon={<FolderIcon folder={folder} />} />
         ))}
       </div>
       {!rows.length ? (

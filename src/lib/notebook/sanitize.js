@@ -2,18 +2,22 @@
 // when a tab is loaded into the editor and before it is saved, so whatever
 // reaches the DOM only ever contains the markup the editor itself produces.
 // Unknown elements are unwrapped (their text survives); scripts, frames,
-// media, forms and event handlers are dropped outright.
+// media, forms and event handlers are dropped outright. The one image kept is
+// a picture pasted into the note: <img data-nb-file="id"> pointing at the
+// notebook's own file route (see noteImages.js); any other <img> goes.
+
+import { NOTE_IMAGE_ID, NOTE_IMAGE_SRC } from "./noteImages.js";
 
 const ALLOWED_TAGS = new Set([
   "p", "br", "div", "span", "b", "strong", "i", "em", "u", "s", "strike", "del",
   "h1", "h2", "h3", "h4", "ul", "ol", "li", "blockquote", "pre", "code", "a",
-  "hr", "sub", "sup", "font", "mark",
+  "hr", "sub", "sup", "font", "mark", "img",
 ]);
 
 const DROP_TAGS = new Set([
   "script", "style", "iframe", "object", "embed", "link", "meta", "base", "form",
   "input", "button", "textarea", "select", "option", "svg", "math", "template",
-  "noscript", "video", "audio", "img", "picture", "source", "canvas", "head",
+  "noscript", "video", "audio", "picture", "source", "canvas", "head",
   "title",
 ]);
 
@@ -69,6 +73,18 @@ function clean(parent) {
       node.remove();
       continue;
     }
+    if (tag === "img") {
+      const id = node.getAttribute("data-nb-file") || "";
+      const src = (node.getAttribute("src") || "").trim();
+      if (!NOTE_IMAGE_ID.test(id) || (src && !NOTE_IMAGE_SRC.test(src))) {
+        node.remove();
+        continue;
+      }
+      for (const attr of Array.from(node.attributes)) {
+        if (!["data-nb-file", "src", "alt"].includes(attr.name.toLowerCase())) node.removeAttribute(attr.name);
+      }
+      continue;
+    }
     if (!ALLOWED_TAGS.has(tag)) {
       clean(node);
       while (node.firstChild) parent.insertBefore(node.firstChild, node);
@@ -109,6 +125,7 @@ export function sanitizeHtml(html) {
 /** True when the fragment holds no visible text (a fresh tab, or only empty lines). */
 export function isBlankHtml(html) {
   if (!html) return true;
+  if (/<img\b/i.test(html)) return false;
   return !/[^\s ]/.test(
     String(html)
       .replace(/<[^>]+>/g, "")

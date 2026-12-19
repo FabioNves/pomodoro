@@ -50,7 +50,19 @@ const businessWorkItemSchema = new mongoose.Schema(
       default: null,
     },
     estimate: { type: estimateSchema, default: null },
+    // Rushing it (crashing, Phase 4): the fewest hours it could take if
+    // pushed (an agent, paid help, less scope) and what that costs extra.
+    crash: {
+      type: new mongoose.Schema(
+        { hours: { type: Number, min: 0, max: 400 }, cost: { type: Number, min: 0, max: 1e7, default: null } },
+        { _id: false },
+      ),
+      default: null,
+    },
     idea: { type: mongoose.Schema.Types.ObjectId, ref: "BusinessIdea", default: null },
+    // Set once the item has been moved to the Planner (a Task of the
+    // business's area); the classic Business page still shows it.
+    movedTo: { type: mongoose.Schema.Types.ObjectId, ref: "Task", default: null },
     startedAt: { type: Date, default: null },
     completedAt: { type: Date, default: null },
   },

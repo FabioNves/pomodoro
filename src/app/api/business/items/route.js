@@ -16,6 +16,8 @@ import {
   descriptionText,
   estimateInput,
   linkInput,
+  crashInput,
+  underWayFor,
   run,
   apiError,
   assertBusiness,
@@ -87,7 +89,7 @@ export async function POST(req) {
   });
 }
 
-// PATCH /api/business/items  { id, title?, description?, notes?, area?, status?, estimate?, link? }
+// PATCH /api/business/items  { id, title?, description?, notes?, area?, status?, estimate?, crash?, link? }
 // A status change to "in_progress" or "completed" is refused with 409
 // { code: "blocked", blockers } while a prerequisite is not completed, and
 // a change to "in_progress" with 409 { code: "wip", inProgress } while
@@ -106,13 +108,14 @@ export async function PATCH(req) {
       status: z.enum(STORED_STATUSES).optional(),
       estimate: estimateInput.optional(),
       link: linkInput.optional(),
+      crash: crashInput.optional(),
     }),
   );
   if (!body.ok) return body.response;
 
   return run("PATCH business item", async () => {
     await connectToDB();
-    const { id, title, description, notes, area, status, estimate, link } = body.data;
+    const { id, title, description, notes, area, status, estimate, link, crash } = body.data;
     const item = await assertItem(auth.userId, id);
     const entries = [];
 
@@ -124,14 +127,12 @@ export async function PATCH(req) {
         }
       }
       if (status === "in_progress") {
-        const underWay = await BusinessWorkItem.find({ user: auth.userId, status: "in_progress", _id: { $ne: item._id } })
-          .select("title business")
-          .limit(LIMITS.wipItems + 5);
+        const underWay = await underWayFor(auth.userId, { exceptItem: item._id, limit: LIMITS.wipItems + 5 });
         if (!canStartMore(underWay, LIMITS.wipItems)) {
           throw apiError(
             409,
             `${underWay.length} things are already in progress: ${underWay.map((w) => w.title).join(", ")}. Finish or pause one first.`,
-            { code: "wip", inProgress: underWay.map((w) => ({ id: String(w._id), title: w.title, business: String(w.business) })) },
+            { code: "wip", inProgress: underWay },
           );
         }
       }
@@ -155,6 +156,7 @@ export async function PATCH(req) {
     if (area !== undefined) item.area = area;
     if (estimate !== undefined) item.estimate = estimate;
     if (link !== undefined) item.link = link;
+    if (crash !== undefined) item.crash = crash;
     await item.save();
 
     const activity = entries.length ? await logActivity(await assertBusiness(auth.userId, item.business), entries) : [];

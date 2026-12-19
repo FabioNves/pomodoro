@@ -12,7 +12,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import toast from "react-hot-toast";
 import { notebookApi, patchParams } from "@/lib/notebook/client";
-import { subjectKey } from "@/lib/notebook/subjects";
+import { SUBJECTS_PER_NOTE, subjectKey } from "@/lib/notebook/subjects";
 import { isBlankHtml } from "@/lib/notebook/sanitize";
 import { buildFolderIndex, buildLinkIndex, tabChildren } from "@/lib/notebook/tree";
 import NotebookSidebar from "@/components/notebook/NotebookSidebar";
@@ -20,16 +20,16 @@ import NotesView from "@/components/notebook/NotesView";
 import BrainView from "@/components/notebook/BrainView";
 import QuotesView from "@/components/notebook/QuotesView";
 import SavedView from "@/components/notebook/SavedView";
-import { NotesModeBar, SectionSwitch, sectionOf } from "@/components/notebook/NotebookNav";
+import { NotesModeBar, SectionRail, SectionRow, sectionOf } from "@/components/notebook/NotebookNav";
 import DocumentEditor from "@/components/notebook/DocumentEditor";
 import ViewEditor from "@/components/notebook/ViewEditor";
+import { AiOutlineDialog, useAiNotes } from "@/components/notebook/AiNotes";
 import NotebookTasks, { TasksToggle, useNotebookTasksOpen } from "@/components/notebook/NotebookTasks";
 import {
   ActionButton,
   IconAlert,
   IconExternal,
   IconFolder,
-  IconSearch,
   IconNotePlus,
   IconX,
   Spinner,
@@ -90,6 +90,28 @@ export default function NotebookApp() {
   return <NotebookWorkspace params={searchParams} setParams={setParams} />;
 }
 
+// The desktop notebook column, folded or not, remembered per browser.
+const COLUMN_KEY = "notebook:column-folded";
+function useColumnFolded() {
+  const [folded, setFolded] = useState(false);
+  useEffect(() => {
+    try {
+      setFolded(localStorage.getItem(COLUMN_KEY) === "1");
+    } catch {
+      /* private mode */
+    }
+  }, []);
+  const set = useCallback((value) => {
+    setFolded(value);
+    try {
+      localStorage.setItem(COLUMN_KEY, value ? "1" : "0");
+    } catch {
+      /* private mode */
+    }
+  }, []);
+  return [folded, set];
+}
+
 /**
  * The notebook itself. `params` holds its place (view, folder, doc, tab,
  * subject) and `setParams(patch)` moves it: the page keeps them in the URL,
@@ -112,11 +134,11 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
   const [counts, setCounts] = useState({ quotes: 0, saved: 0 });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
+  const [columnFolded, setColumnFolded] = useColumnFolded();
   const [openDoc, setOpenDoc] = useState(null);
   const [openLoading, setOpenLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [search, setSearch] = useState("");
-  const [phoneSearch, setPhoneSearch] = useState(false);
   const [viewEditor, setViewEditor] = useState(null); // { view } to edit, {} to create
   const mountedRef = useRef(true);
 
@@ -223,9 +245,7 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
         ? "quotes"
         : viewParam === "posts" || viewParam === "bookmarks" || viewParam === "saved"
           ? "saved"
-          : viewParam === "notes"
-              ? "notes"
-              : customView
+          : customView
                 ? "custom"
                 : "folders";
   const activeViewKey = mode === "custom" ? `v:${customView.id}` : mode;
@@ -268,7 +288,7 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
 
   const showSubject = (name) => {
     setSidebarOpen(false);
-    setParams({ view: "notes", subject: name, doc: null, tab: null, folder: null });
+    setParams({ view: null, subject: name, doc: null, tab: null, folder: null });
   };
 
   /* ── folders ─────────────────────────────────────────── */
@@ -302,6 +322,7 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
   };
 
   const renameFolder = (id, name) => patchFolder(id, { name }, "Could not rename the folder.");
+  const colorFolder = (id, color) => patchFolder(id, { color }, "Could not change the folder's colour.");
   const moveFolder = (id, parent) => patchFolder(id, { parent }, "Could not move the folder.");
 
   const deleteFolder = async (folder) => {
@@ -373,6 +394,49 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
   const moveDoc = (id, folder) => updateDoc(id, { folder });
   const togglePin = (doc) => updateDoc(doc.id, { pinned: !doc.pinned });
   const setDocSubjects = (id, subjects) => updateDoc(id, { subjects });
+
+  /* ── AI notes ────────────────────────────────────────── */
+
+  const aiNotes = useAiNotes();
+  const [planning, setPlanning] = useState(null); // subject being outlined
+  const planSubject = aiNotes ? (name) => setPlanning(name) : null;
+
+  // The reviewed outline becomes notes with the subject, then the subject opens.
+  const createFromOutline = async ({ shape, outline }) => {
+    const subject = planning;
+    try {
+      const data = await notebookApi("/api/notebook/documents/structure", {
+        method: "POST",
+        body: { subject, shape, outline, noteTitle: subject },
+      });
+      setDocs((prev) => [...data.documents, ...prev]);
+      toast.success(
+        data.documents.length === 1 ? `Created “${data.documents[0].title}”.` : `Created ${data.documents.length} notes in ${subject}.`,
+      );
+      if (data.documents.length === 1) openDocById(data.documents[0].id);
+      else showSubject(subject);
+      return true;
+    } catch (e) {
+      toast.error(e.message || "Could not create the notes.");
+      return false;
+    }
+  };
+
+  // A note dropped on a subject in the column gets it; it does not move.
+  const tagDoc = async (id, name) => {
+    const doc = docs.find((d) => d.id === id);
+    if (!doc) return;
+    if (doc.subjects.includes(name)) {
+      toast(`“${doc.title || "Untitled"}” already has ${name}.`);
+      return;
+    }
+    if (doc.subjects.length >= SUBJECTS_PER_NOTE) {
+      toast.error(`A note can have up to ${SUBJECTS_PER_NOTE} subjects.`);
+      return;
+    }
+    const ok = await setDocSubjects(id, [...doc.subjects, name]);
+    if (ok !== false) toast.success(`Added ${name} to “${doc.title || "Untitled"}”.`);
+  };
 
   const deleteDoc = async (doc) => {
     if (!window.confirm(`Delete "${doc.title}"? This cannot be undone.`)) return;
@@ -591,12 +655,22 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
     onCreateDoc: (folder) => createDoc({ folder }),
     onCreateFolder: createFolder,
     onRenameFolder: renameFolder,
+    onColorFolder: colorFolder,
     onMoveFolder: moveFolder,
     onDeleteFolder: deleteFolder,
     onRenameDoc: renameDoc,
     onMoveDoc: moveDoc,
     onDeleteDoc: deleteDoc,
     onTogglePin: togglePin,
+    subjects: settings.subjects,
+    activeSubject: mode === "folders" && !folderParam ? subjectParam : null,
+    onOpenSubject: showSubject,
+    onAddSubject: addSubject,
+    onRenameSubject: renameSubject,
+    onDeleteSubject: deleteSubject,
+    onTagDoc: tagDoc,
+    onCreateDocWithSubject: (name) => createDoc({ subjects: [name] }),
+    onPlanSubject: planSubject,
   };
 
   let content;
@@ -631,6 +705,7 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
           onOpenFolder={openFolder}
           onCreateDoc={(fields) => createDoc({ folder: openDoc.folder, ...fields })}
           onOpenSidebar={() => setSidebarOpen(true)}
+          aiNotes={aiNotes}
         />
       ) : (
         <Loading label={openLoading ? "Opening note…" : "Loading…"} />
@@ -668,7 +743,7 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
         settings={settings}
         search={search}
         onClearSearch={() => setSearch("")}
-        subjectFilter={mode === "notes" ? subjectParam : null}
+        subjectFilter={mode === "folders" && !folderParam ? subjectParam : null}
         onSubjectFilter={(name) => setParams({ subject: name })}
         onOpenDoc={openDocById}
         onOpenFolder={openFolder}
@@ -679,9 +754,11 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
         onDeleteDoc={deleteDoc}
         onTogglePin={togglePin}
         onRenameFolder={renameFolder}
+        onColorFolder={colorFolder}
         onDeleteFolder={deleteFolder}
         onEditView={(view) => setViewEditor({ view })}
         onNewView={() => setViewEditor({})}
+        onPlanSubject={planSubject}
       />
     );
   }
@@ -696,7 +773,7 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
   // first); the folder tree for deep nesting and folder moves is one button away.
   const phoneNav = docId ? null : (
     <div className="md:hidden px-3 pt-3 pb-2 border-b border-edge space-y-2 shrink-0">
-      <SectionSwitch section={section} counts={counts} onSelect={selectSection} />
+      <SectionRow section={section} counts={counts} onSelect={selectSection} search={search} onSearch={sidebarProps.onSearch} />
       {section === "notes" ? (
         <NotesModeBar
           activeViewKey={activeViewKey}
@@ -709,15 +786,6 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
             <>
               <button
                 type="button"
-                aria-label="Search notes"
-                aria-pressed={phoneSearch || !!search}
-                onClick={() => setPhoneSearch((o) => !o)}
-                className={`p-1.5 rounded-lg border border-edge transition-colors ${phoneSearch || search ? "text-primary bg-primary-soft" : "text-fg-muted hover:text-fg"}`}
-              >
-                <IconSearch className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
                 aria-label="Folder tree"
                 title="Folder tree"
                 onClick={() => setSidebarOpen(true)}
@@ -727,17 +795,6 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
               </button>
             </>
           }
-        />
-      ) : null}
-      {section === "notes" && (phoneSearch || search) ? (
-        <input
-          type="search"
-          autoFocus
-          value={search}
-          onChange={(e) => sidebarProps.onSearch(e.target.value)}
-          placeholder="Search notes…"
-          aria-label="Search notes"
-          className="w-full px-3 py-1.5 rounded-lg bg-surface-2 border border-edge text-sm text-fg outline-none placeholder:text-fg-subtle focus:border-focus"
         />
       ) : null}
     </div>
@@ -807,9 +864,15 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
               : "flex bg-surface/70 backdrop-blur-sm rounded-2xl border border-edge shadow-md overflow-hidden h-[calc(100dvh-14rem)] md:h-[calc(100dvh-10rem)] min-h-[520px] transition-colors duration-300"
           }
         >
-          <div className="hidden md:flex w-64 lg:w-72 shrink-0 border-r border-edge flex-col min-h-0">
-            <NotebookSidebar {...sidebarProps} />
-          </div>
+          {columnFolded ? (
+            <div className="hidden md:flex w-12 shrink-0 border-r border-edge flex-col min-h-0">
+              <SectionRail section={section} counts={counts} onSelect={selectSection} onExpand={() => setColumnFolded(false)} />
+            </div>
+          ) : (
+            <div className="hidden md:flex w-64 lg:w-72 shrink-0 border-r border-edge flex-col min-h-0">
+              <NotebookSidebar {...sidebarProps} onCollapse={() => setColumnFolded(true)} />
+            </div>
+          )}
 
           <AnimatePresence>
             {sidebarOpen ? (
@@ -855,6 +918,9 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
         onDelete={viewEditor?.view ? () => deleteView(viewEditor.view) : null}
         onClose={() => setViewEditor(null)}
       />
+      {aiNotes ? (
+        <AiOutlineDialog subject={planning} ability={aiNotes} onCreate={createFromOutline} onClose={() => setPlanning(null)} />
+      ) : null}
     </div>
   );
 }

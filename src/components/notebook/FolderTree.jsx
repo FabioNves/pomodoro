@@ -9,22 +9,25 @@ import React, { forwardRef, useEffect, useImperativeHandle, useMemo, useState } 
 import { folderChildren, folderPath, folderSubtreeIds, sortDocs } from "@/lib/notebook/tree";
 import MoveDialog from "@/components/notebook/MoveDialog";
 import {
+  FolderColorDialog,
+  FolderIcon,
   IconChevronDown,
   IconChevronRight,
   IconEdit,
-  IconFolder,
-  IconFolderOpen,
   IconFolderPlus,
   IconMove,
   IconNote,
   IconNotePlus,
+  IconPalette,
   IconPin,
   IconTrash,
   InlineInput,
   PopoverMenu,
 } from "@/components/notebook/notebookUi";
 
-const DRAG_TYPE = "application/x-notebook";
+// A note or folder being dragged. Also read by SubjectList (a note dropped on
+// a subject is tagged with it) and set by the note cards in NotesView.
+export const DRAG_TYPE = "application/x-notebook";
 const menuClass = "opacity-0 group-hover:opacity-100 aria-expanded:opacity-100 focus-visible:opacity-100";
 
 function canDrop(e) {
@@ -82,11 +85,8 @@ function FolderNode({ folder, depth, ctx }) {
             <span className="block w-3.5 h-3.5" />
           )}
         </button>
-        {isOpen ? (
-          <IconFolderOpen className="w-4 h-4 shrink-0 text-accent" />
-        ) : (
-          <IconFolder className="w-4 h-4 shrink-0 text-accent" />
-        )}
+        {/* An area's folder (made for each Planner area) is drawn filled. */}
+        <FolderIcon folder={folder} open={isOpen} />
         {renaming ? (
           <InlineInput
             value={folder.name}
@@ -103,7 +103,7 @@ function FolderNode({ folder, depth, ctx }) {
             className="flex-1 min-w-0 truncate"
             onDoubleClick={(e) => {
               e.stopPropagation();
-              ctx.setRenaming({ kind: "folder", id: folder.id });
+              if (!folder.area) ctx.setRenaming({ kind: "folder", id: folder.id });
             }}
           >
             {folder.name}
@@ -119,10 +119,12 @@ function FolderNode({ folder, depth, ctx }) {
             { label: "New note here", Icon: IconNotePlus, onClick: () => ctx.onCreateDoc(folder.id) },
             { label: "New subfolder", Icon: IconFolderPlus, onClick: () => ctx.createFolderIn(folder.id) },
             { divider: true },
-            { label: "Rename", Icon: IconEdit, onClick: () => ctx.setRenaming({ kind: "folder", id: folder.id }) },
+            // An area's folder is named after the area and goes with it.
+            folder.area ? null : { label: "Rename", Icon: IconEdit, onClick: () => ctx.setRenaming({ kind: "folder", id: folder.id }) },
+            { label: "Colour…", Icon: IconPalette, onClick: () => ctx.setColoring(folder) },
             { label: "Move to…", Icon: IconMove, onClick: () => ctx.setMoving({ kind: "folder", item: folder }) },
-            { divider: true },
-            { label: "Delete folder", Icon: IconTrash, danger: true, onClick: () => ctx.onDeleteFolder(folder) },
+            folder.area ? null : { divider: true },
+            folder.area ? null : { label: "Delete folder", Icon: IconTrash, danger: true, onClick: () => ctx.onDeleteFolder(folder) },
           ]}
         />
       </div>
@@ -217,6 +219,7 @@ const FolderTree = forwardRef(function FolderTree(
     onCreateDoc,
     onCreateFolder,
     onRenameFolder,
+    onColorFolder,
     onMoveFolder,
     onDeleteFolder,
     onRenameDoc,
@@ -228,6 +231,7 @@ const FolderTree = forwardRef(function FolderTree(
 ) {
   const [expanded, setExpanded] = useState(() => new Set());
   const [renaming, setRenaming] = useState(null); // { kind: "folder" | "doc", id }
+  const [coloring, setColoring] = useState(null); // the folder whose colour is being picked
   const [moving, setMoving] = useState(null); // { kind, item }
   const [dragOverId, setDragOverId] = useState(null); // folder id, "root" or null
 
@@ -334,6 +338,7 @@ const FolderTree = forwardRef(function FolderTree(
     renaming,
     setRenaming,
     setMoving,
+    setColoring,
     dragOverId,
     dragStart,
     dragOver,
@@ -394,6 +399,7 @@ const FolderTree = forwardRef(function FolderTree(
         }}
         onClose={() => setMoving(null)}
       />
+      <FolderColorDialog folder={coloring} onPick={(f, color) => onColorFolder?.(f.id, color)} onClose={() => setColoring(null)} />
     </>
   );
 });

@@ -130,6 +130,16 @@ export const FEATURE_CATALOGUE = [
     enabled: true,
   },
   {
+    // In no plan yet: admin only until it is ticked under Admin > Subscriptions.
+    key: "ai_notes",
+    name: "AI notes",
+    description: "Outline a subject into notes and tabs, and draft a tab with AI, from the web if you like.",
+    group: "AI",
+    availableToFree: false,
+    availableToPremium: false,
+    enabled: true,
+  },
+  {
     key: "ai_voice",
     name: "AI voice",
     description: "Your quotes read aloud by a natural AI voice in the quote player.",

@@ -1,7 +1,9 @@
 "use client";
 
-// The Plan, a section of Operations: every business's open work on one
-// Gantt chart, from today. The schedule comes from planSchedule() in
+// The Plan, a section of Operations: every area's open work on one Gantt
+// chart, from today. The groups come from GET /api/business/schedule: areas
+// (Planner projects) with their Planner tasks, grouped by project (milestone),
+// plus any business with no area and its old work items. The schedule comes from planSchedule() in
 // src/lib/business/engine.js: the critical path (CPM) of each business, then
 // either one person working through everything in turn ("Just me", the
 // default: critical work first) or textbook CPM with everything at its
@@ -18,13 +20,16 @@ import Link from "next/link";
 import toast from "react-hot-toast";
 import Dropdown from "@/components/ui/Dropdown";
 import { businessApi } from "@/lib/business/client";
-import { planSchedule, addDays, daysBetween, formatHours } from "@/lib/business/engine";
+import { planSchedule, addDays, daysBetween, formatHours, normaliseEstimate } from "@/lib/business/engine";
 import { phaseMeta } from "@/lib/business/phases";
 import { localDay, shortDate, weekdayDate } from "@/lib/business/dates";
 import { Segmented } from "@/components/notebook/notebookUi";
 import { ActionButton, Panel, Spinner, IconAlert, IconExternal } from "@/components/business/businessUi";
 import { HelpTip } from "@/components/business/IdeaTasks";
 import { OutLink } from "@/components/business/LinkField";
+import StudioStatusDialog from "@/components/business/StudioStatusDialog";
+import CrashDialog from "@/components/business/CrashDialog";
+import { studioOrgFor, studioSummary } from "@/lib/business/studio";
 
 const HOURS = [1, 2, 3, 4, 5, 6, 8].map((h) => ({ value: h, label: `${h} h a day` }));
 const WEEKS = [
@@ -126,6 +131,21 @@ function TargetChip({ business, onSave }) {
   );
 }
 
+const SUB_ROW = 24;
+
+// A group's rows in the order drawn: work outside projects first, then each
+// project as a light sub-header followed by its rows.
+function orderedRows(rows, projects, groupId) {
+  const out = rows.filter((row) => !row.project || !projects.some((p) => p.id === row.project)).map((row) => ({ row }));
+  for (const project of projects.filter((p) => p.business === groupId)) {
+    const mine = rows.filter((row) => row.project === project.id);
+    if (!mine.length) continue;
+    out.push({ project });
+    for (const row of mine) out.push({ row });
+  }
+  return out;
+}
+
 function barTitle(row) {
   const parts = [
     row.title,
@@ -142,6 +162,10 @@ export default function PlanApp() {
   const [filter, setFilter] = useState("all");
   const [showMissing, setShowMissing] = useState(false);
   const [collapsed, setCollapsed] = useState({});
+  // movez-studio status (read only); the Plan works without it.
+  const [studio, setStudio] = useState(null);
+  const [studioOpen, setStudioOpen] = useState(null);
+  const [crashFor, setCrashFor] = useState(null);
   const today = localDay();
 
   const load = useCallback(async () => {
@@ -155,12 +179,33 @@ export default function PlanApp() {
 
   useEffect(() => {
     load();
+    businessApi("/api/business/studio")
+      .then(setStudio)
+      .catch(() => setStudio(null));
   }, [load]);
 
-  const saveTarget = async (id, target) => {
+  const groupOf = (id) => data?.businesses.find((b) => b.id === id) || null;
+
+  // The Studio org of a group's linked business (none without one).
+  const orgOf = (id) => {
+    const group = groupOf(id);
+    if (!studio?.connected || !group?.businessId) return null;
+    return studioOrgFor({ name: group.businessName || group.name, studioOrg: group.studioOrg }, studio.orgs);
+  };
+
+  // Where each row comes from: a Planner task or an old work item.
+  const sourceById = useMemo(() => new Map((data?.items || []).map((item) => [item.id, item])), [data]);
+
+  // The "done by" date lives on the group's linked business.
+  const saveTarget = async (groupId, target) => {
+    const businessId = groupOf(groupId)?.businessId;
+    if (!businessId) return;
     try {
-      const res = await businessApi("/api/business", { method: "PATCH", body: { id, target } });
-      setData((prev) => ({ ...prev, businesses: prev.businesses.map((b) => (b.id === id ? { ...b, target: res.business.target } : b)) }));
+      const res = await businessApi("/api/business", { method: "PATCH", body: { id: businessId, target } });
+      setData((prev) => ({
+        ...prev,
+        businesses: prev.businesses.map((b) => (b.businessId === businessId ? { ...b, target: res.business.target } : b)),
+      }));
     } catch (e) {
       toast.error(e.message || "Could not save the date.");
     }
@@ -178,19 +223,44 @@ export default function PlanApp() {
     }
   };
 
-  const plan = useMemo(() => {
+  const planInput = useMemo(() => {
     if (!data) return null;
-    const businesses = filter === "all" ? data.businesses : data.businesses.filter((b) => b.id === filter);
-    return planSchedule({
-      businesses,
+    return {
+      businesses: filter === "all" ? data.businesses : data.businesses.filter((b) => b.id === filter),
+      projects: data.projects || [],
       items: data.items,
       dependencies: data.dependencies,
       mode: data.settings.mode,
       hoursPerDay: data.settings.hoursPerDay,
       workdays: data.settings.workdays,
       today,
-    });
+    };
   }, [data, filter, today]);
+  const plan = useMemo(() => (planInput ? planSchedule(planInput) : null), [planInput]);
+
+  // Saves the rushed estimates the Speed-up dialog worked out.
+  const applyCrash = async (estimates) => {
+    try {
+      const saved = await Promise.all(
+        [...estimates].map(async ([id, estimate]) => {
+          const isTask = sourceById.get(id)?.source === "task";
+          const res = await businessApi(isTask ? "/api/business/tasks" : "/api/business/items", {
+            method: "PATCH",
+            body: { id, estimate: normaliseEstimate(estimate) },
+          });
+          return [id, (isTask ? res.task : res.item)?.estimate ?? normaliseEstimate(estimate)];
+        }),
+      );
+      const byId = new Map(saved);
+      setData((prev) => ({ ...prev, items: prev.items.map((item) => (byId.has(item.id) ? { ...item, estimate: byId.get(item.id) } : item)) }));
+      toast.success(`Rushed times saved on ${saved.length} task${saved.length === 1 ? "" : "s"}.`);
+      return true;
+    } catch (e) {
+      toast.error(e.message || "Could not save the times.");
+      load();
+      return false;
+    }
+  };
 
   if (loadError) {
     return (
@@ -252,7 +322,7 @@ export default function PlanApp() {
         {data.businesses.length > 1 ? (
           <Dropdown
             value={filter}
-            options={[{ value: "all", label: "All businesses" }, ...data.businesses.map((b) => ({ value: b.id, label: b.name }))]}
+            options={[{ value: "all", label: "All areas" }, ...data.businesses.map((b) => ({ value: b.id, label: b.name }))]}
             onChange={setFilter}
             compact
           />
@@ -288,9 +358,11 @@ export default function PlanApp() {
         <HelpTip>
           Just me: you do one thing at a time, work in progress first, then whatever is on a critical path. Parallel: the textbook critical
           path method, every task at its earliest start, with its slack drawn faint behind it. Red bars are critical: a delay there moves
-          the end date. The faint band after a business runs to its 90% date: give best and worst cases to items and the band shows how
-          sure the plan is; promise the 90% date, not the expected one. Set a &quot;done by&quot; date on a business to see the chance of
-          making it. Items with no time estimate take no time, so the plan ends too early; give them a time in the work item.
+          the end date. The faint band after an area runs to its 90% date: give best and worst cases to tasks and the band shows how
+          sure the plan is; promise the 90% date, not the expected one. Each project shows its own dates and, with a done-by date, its
+          chance. Set a &quot;done by&quot; date on an area with a business to see the chance of making it; below 90%, Speed up shows the
+          cheapest tasks to rush. Studio opens the business&apos;s movez-studio org status. Tasks with no time estimate take no time, so the
+          plan ends too early; give them a time in the task.
         </HelpTip>
       </Panel>
 
@@ -313,7 +385,13 @@ export default function PlanApp() {
                       }`}
                       style={{ left: col.i * dw, width: dw }}
                     >
-                      {showLabel(col) || col.i === 0 ? (
+                      {col.first && col.i !== 0 && dw < 40 ? (
+                        // Too narrow for "1 Jan" on one line: the month above the date.
+                        <>
+                          <span className="pl-1 whitespace-nowrap text-fg">{new Date(`${col.day}T12:00:00`).toLocaleDateString(undefined, { month: "short" })}</span>
+                          <span className="pl-1">{col.date}</span>
+                        </>
+                      ) : showLabel(col) || col.i === 0 ? (
                         <span className="pl-1 whitespace-nowrap">
                           {col.i === 0 && dw >= 40 ? "Today" : col.first ? shortDate(col.day) : col.date}
                         </span>
@@ -361,7 +439,28 @@ export default function PlanApp() {
                               {rows.length} open · ~{formatHours(business.hours)} · done {shortDate(business.finishDay)}
                               {business.finish90Day !== business.finishDay ? ` · 90% ${shortDate(business.finish90Day)}` : ""}
                             </span>
-                            <TargetChip business={business} onSave={(target) => saveTarget(business.id, target)} />
+                            {groupOf(business.id)?.businessId ? (
+                              <TargetChip business={business} onSave={(target) => saveTarget(business.id, target)} />
+                            ) : null}
+                            {groupOf(business.id)?.businessId && business.target && business.chance != null && business.chance < 0.9 ? (
+                              <button
+                                type="button"
+                                onClick={() => setCrashFor(business.id)}
+                                className="px-2 py-0.5 rounded-full border border-edge bg-surface-2 text-xs font-semibold text-fg hover:border-edge-strong whitespace-nowrap"
+                              >
+                                Speed up
+                              </button>
+                            ) : null}
+                            {orgOf(business.id) ? (
+                              <button
+                                type="button"
+                                onClick={() => setStudioOpen(business.id)}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-edge bg-surface-2 text-xs text-fg-muted hover:text-fg hover:border-edge-strong"
+                              >
+                                <span className="font-semibold text-fg">Studio</span>
+                                {studioSummary(orgOf(business.id)) ? ` · ${studioSummary(orgOf(business.id))}` : ""}
+                              </button>
+                            ) : null}
                             {business.link ? (
                               <OutLink
                                 link={business.link}
@@ -373,11 +472,38 @@ export default function PlanApp() {
                         </div>
                         {closed
                           ? null
-                          : rows.map((row) => {
+                          : orderedRows(rows, plan.projects, business.id).map((entry) => {
+                              if (entry.project) {
+                                const project = entry.project;
+                                return (
+                                  <div key={`p-${project.id}`} className="relative flex items-center border-b border-edge/60" style={{ height: SUB_ROW }}>
+                                    <span
+                                      className="sticky left-0 z-[5] shrink-0 h-full flex items-center pl-6 pr-2 bg-surface border-r border-edge text-xs font-semibold text-fg-muted"
+                                      style={{ width: "var(--gantt-label)" }}
+                                    >
+                                      <span className="truncate">{project.name}</span>
+                                    </span>
+                                    <span className="pl-3 text-[11px] text-fg-subtle whitespace-nowrap tabular-nums">
+                                      done {shortDate(project.finishDay)}
+                                      {project.finish90Day && project.finish90Day !== project.finishDay ? ` · 90% ${shortDate(project.finish90Day)}` : ""}
+                                      {project.target ? (
+                                        <span className={`ml-1.5 px-1.5 py-px rounded-full border font-semibold ${chanceTone(project.chance ?? 1)}`}>
+                                          By {shortDate(project.target)} · {percent(project.chance ?? 1)}
+                                        </span>
+                                      ) : null}
+                                    </span>
+                                  </div>
+                                );
+                              }
+                              const { row } = entry;
                               const left = row.startOffset * dw;
                               const barWidth = Math.max(row.hours > 0 ? 6 : 0, (row.endOffset - row.startOffset) * dw);
                               const tone = row.critical ? "bg-danger/85" : "bg-primary/70";
-                              const href = `/operations?section=business&b=${row.business}&phase=${row.phase}&item=${row.id}`;
+                              const source = sourceById.get(row.id);
+                              const isTask = source?.source === "task";
+                              const href = isTask
+                                ? `/operations?section=business2&area=${source.areaId || row.business}&task=${row.id}${row.project ? `&project=${row.project}` : ""}`
+                                : `/operations?section=business&b=${source?.businessId || row.business}&phase=${row.phase}&item=${row.id}`;
                               return (
                                 <div key={row.id} className="relative flex items-center border-b border-edge/60 hover:bg-surface-hover group" style={{ height: ROW }}>
                                   <span
@@ -392,7 +518,9 @@ export default function PlanApp() {
                                         aria-hidden="true"
                                       />
                                       <span className="truncate text-sm text-fg">{row.title}</span>
-                                      <span className="hidden md:inline ml-auto text-[11px] text-fg-subtle shrink-0">{phaseMeta(row.phase)?.name}</span>
+                                      {isTask ? null : (
+                                        <span className="hidden md:inline ml-auto text-[11px] text-fg-subtle shrink-0">{phaseMeta(row.phase)?.name}</span>
+                                      )}
                                     </Link>
                                     {row.link ? (
                                       <OutLink
@@ -458,11 +586,22 @@ export default function PlanApp() {
         ) : (
           <p className="px-4 py-10 text-center text-sm text-fg-muted">
             {plan.rows.length
-              ? "None of the open work has a time estimate yet. Give work items a time, or show the ones without."
-              : "No open work. Plan an idea from the Inbox, or add work items to a business."}
+              ? "None of the open work has a time estimate yet. Give tasks a time, or show the ones without."
+              : "No open work. Plan an idea from the Inbox, or give tasks in an area a time estimate."}
           </p>
         )}
       </Panel>
+      <CrashDialog
+        business={crashFor ? groupOf(crashFor) : null}
+        input={crashFor ? planInput : null}
+        onApply={applyCrash}
+        onClose={() => setCrashFor(null)}
+      />
+      <StudioStatusDialog
+        business={studioOpen ? { ...groupOf(studioOpen), name: groupOf(studioOpen)?.businessName || groupOf(studioOpen)?.name } : null}
+        org={studioOpen ? orgOf(studioOpen) : null}
+        onClose={() => setStudioOpen(null)}
+      />
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { FOLDER_COLOR_KEYS } from "@/lib/notebook/folderColors";
 import { connectToDB } from "@/lib/db";
 import NotebookFolder from "@/models/NotebookFolder";
 import NotebookDocument from "@/models/NotebookDocument";
@@ -46,7 +47,9 @@ export async function POST(req) {
   });
 }
 
-// PATCH /api/notebook/folders  { id, name?, parent?, order? }
+// PATCH /api/notebook/folders  { id, name?, parent?, order?, color? }
+// color: a key of FOLDER_COLORS, or null for the default (an area folder
+// then shows its area's colour).
 export async function PATCH(req) {
   const auth = await requireUser(req, SIGN_IN);
   if (!auth.ok) return auth.response;
@@ -57,16 +60,21 @@ export async function PATCH(req) {
       name: folderName.optional(),
       parent: objectId.nullable().optional(),
       order: z.number().int().min(0).max(100000).optional(),
+      color: z.enum(FOLDER_COLOR_KEYS).nullable().optional(),
     }),
   );
   if (!body.ok) return body.response;
 
   return run("PATCH folders", async () => {
     await connectToDB();
-    const { id, name, parent, order } = body.data;
+    const { id, name, parent, order, color } = body.data;
     const folder = await NotebookFolder.findOne({ _id: id, user: auth.userId });
     if (!folder) throw apiError(404, "Folder not found");
 
+    // An area's folder takes the area's name: rename the area in the Planner.
+    if (name !== undefined && folder.area && name !== folder.name) {
+      throw apiError(409, "This is an area's folder. Rename the area in the Planner and the folder follows.");
+    }
     if (name !== undefined) folder.name = name;
     if (parent !== undefined) {
       if (parent) {
@@ -80,6 +88,7 @@ export async function PATCH(req) {
       folder.parent = parent || null;
     }
     if (order !== undefined) folder.order = order;
+    if (color !== undefined) folder.color = color;
     await folder.save();
     return Response.json({ folder: folderDto(folder) });
   });
@@ -98,6 +107,13 @@ export async function DELETE(req) {
     await connectToDB();
     const folder = await NotebookFolder.findOne({ _id: body.data.id, user: auth.userId });
     if (!folder) throw apiError(404, "Folder not found");
+    if (folder.area) throw apiError(409, "This is an area's folder. It goes when the area is deleted in the Planner.");
+    // Area folders inside it are kept: they move up with the notes.
+    const subtreeAll = [...(await folderSubtree(auth.userId, folder._id))];
+    const areaInside = (await NotebookFolder.find({ user: auth.userId, _id: { $in: subtreeAll }, area: { $type: "string" } }).select("_id").lean()).map((f) => String(f._id));
+    if (areaInside.length) {
+      await NotebookFolder.updateMany({ user: auth.userId, _id: { $in: areaInside } }, { $set: { parent: folder.parent || null } });
+    }
 
     const ids = [...(await folderSubtree(auth.userId, folder._id))];
     const target = folder.parent || null;

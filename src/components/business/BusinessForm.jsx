@@ -6,7 +6,9 @@
 // business" dialog and the "Edit business" dialog (where the type is fixed,
 // because it only decided which work items the business started with).
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { businessApi } from "@/lib/business/client";
+import { studioOrgFor } from "@/lib/business/studio";
 import { BUSINESS_TYPES, BUSINESS_CURRENCIES, LIMITS, businessTypeMeta } from "@/lib/business/phases";
 import { ActionButton, Field, inputClass } from "@/components/business/businessUi";
 import { isSafeHref, linkLabel } from "@/lib/business/links";
@@ -19,6 +21,17 @@ export default function BusinessForm({ initial = null, submitLabel = "Create bus
   const [currency, setCurrency] = useState(initial?.currency || "EUR");
   const [target, setTarget] = useState(initial?.target || "");
   const [href, setHref] = useState(initial?.link?.href || "");
+  // "" = the movez-studio org with the same name, "none", or an org id.
+  const [studioOrg, setStudioOrg] = useState(initial?.studioOrg || "");
+  const [orgs, setOrgs] = useState(null);
+
+  useEffect(() => {
+    if (!editing) return;
+    businessApi("/api/business/studio")
+      .then((res) => setOrgs(res.connected ? res.orgs : null))
+      .catch(() => setOrgs(null));
+  }, [editing]);
+  const matched = orgs ? studioOrgFor({ name, studioOrg: null }, orgs) : null;
   const [busy, setBusy] = useState(false);
   const [touched, setTouched] = useState(false);
 
@@ -39,6 +52,7 @@ export default function BusinessForm({ initial = null, submitLabel = "Create bus
         ...(editing
           ? {
               target: target || null,
+              ...(orgs ? { studioOrg: studioOrg || null } : {}),
               link: href.trim()
                 ? { href: href.trim(), label: initial?.link?.href === href.trim() ? initial.link.label : linkLabel(href.trim()) }
                 : null,
@@ -136,6 +150,20 @@ export default function BusinessForm({ initial = null, submitLabel = "Create bus
             {touched && hrefError ? <span className="block text-xs text-danger">{hrefError}</span> : null}
           </Field>
         </div>
+      ) : null}
+
+      {editing && orgs?.length ? (
+        <Field label="movez-studio org">
+          <select className={inputClass} value={studioOrg} onChange={(e) => setStudioOrg(e.target.value)}>
+            <option value="">{matched ? `Same name: ${matched.name}` : "Same name (none found)"}</option>
+            {orgs.map((org) => (
+              <option key={org.id} value={org.id}>
+                {org.name}
+              </option>
+            ))}
+            <option value="none">None</option>
+          </select>
+        </Field>
       ) : null}
 
       <div className="flex items-center justify-end gap-2 pt-1">

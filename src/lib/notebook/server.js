@@ -21,6 +21,8 @@ import {
   previewOf,
 } from "./text";
 import { orderedTabs, tabLevel, tabSubtreeHeight, MAX_TAB_LEVELS } from "./tree";
+import { signNoteImages } from "./noteImages.js";
+import { mediaUrl } from "./mediaSign.js";
 
 export const SIGN_IN = { signInMessage: "Sign in to use the notebook.", feature: "notebook" };
 
@@ -76,6 +78,9 @@ export function folderDto(folder) {
     name: folder.name,
     parent: folder.parent ? String(folder.parent) : null,
     order: folder.order ?? 0,
+    area: folder.area || null,
+    color: folder.color || null,
+    areaColor: folder.areaColor || null,
     createdAt: folder.createdAt,
     updatedAt: folder.updatedAt,
   };
@@ -114,9 +119,13 @@ export function docSummaryDto(doc) {
 }
 
 export function docDto(doc) {
+  // Pasted images get a fresh signed link each time (the stored one expires).
+  const sign = (id) => mediaUrl(doc.user, id);
   return {
     ...docSummaryDto(doc),
-    tabs: orderedTabs(doc.tabs.map((t) => tabDto(t))).map(({ depth, ...tab }) => tab),
+    tabs: orderedTabs(doc.tabs.map((t) => tabDto(t)))
+      .map(({ depth, ...tab }) => tab)
+      .map((tab) => (tab.content ? { ...tab, content: signNoteImages(tab.content, sign) } : tab)),
   };
 }
 

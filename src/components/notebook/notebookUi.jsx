@@ -8,7 +8,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
-import { IconX } from "@/components/news/newsUi";
+import { IconCheck as CheckIcon, IconX } from "@/components/news/newsUi";
+import { FOLDER_COLORS, folderIconClass } from "@/lib/notebook/folderColors";
 
 export {
   ActionButton,
@@ -88,6 +89,14 @@ export const IconUser = icon("M4 20c0-3.3 3.6-5 8-5s8 1.7 8 5", <circle cx="12" 
 export const IconPause = icon("M9 5v14M15 5v14");
 export const IconGlobe = icon("M3 12h18M12 3a15 15 0 010 18M12 3a15 15 0 000 18", <circle cx="12" cy="12" r="9" />);
 export const IconDownload = icon("M12 4v12M8 12l4 4 4-4M4 18v2a1 1 0 001 1h14a1 1 0 001-1v-2");
+export const IconPalette = icon(
+  "M12 3a9 9 0 000 18c1.1 0 2-.9 2-2 0-.5-.2-1-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1.1.9-2 2-2h2.4A4.6 4.6 0 0021 9.8C21 6 17 3 12 3z",
+  <>
+    <circle cx="7.5" cy="11" r="1" />
+    <circle cx="10" cy="7.5" r="1" />
+    <circle cx="14.5" cy="7.5" r="1" />
+  </>,
+);
 export const IconShield = icon("M12 3l8 3v6c0 4.4-3.3 8-8 9-4.7-1-8-4.6-8-9V6l8-3zM9 12l2 2 4-4");
 
 /* ── popover menu ──────────────────────────────────────── */
@@ -278,6 +287,72 @@ export function Modal({ open, title, onClose, children, footer = null, size = "m
       ) : null}
     </AnimatePresence>,
     document.body,
+  );
+}
+
+/* ── folder icon and colour ────────────────────────────── */
+
+const FOLDER_PATH = "M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2V7z";
+const FOLDER_OPEN_PATH =
+  "M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v1H6.5a2 2 0 00-1.9 1.4L3 17V7zm0 10l1.9-6.1A1 1 0 015.9 10H21l-2.2 7.3a1 1 0 01-1 .7H4a1 1 0 01-1-1z";
+
+/**
+ * A folder's icon in its colour (folderColors.js). An area's folder is drawn
+ * filled and every other folder outlined, so they never look alike.
+ */
+export function FolderIcon({ folder, open = false, className = "w-4 h-4" }) {
+  const filled = Boolean(folder?.area);
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill={filled ? "currentColor" : "none"}
+      fillOpacity={filled ? 0.35 : undefined}
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={`${className} shrink-0 ${folderIconClass(folder)}`}
+      aria-hidden="true"
+    >
+      <path d={open ? FOLDER_OPEN_PATH : FOLDER_PATH} />
+    </svg>
+  );
+}
+
+/** Pick a folder's colour; "Default" goes back to the area's or the plain one. */
+export function FolderColorDialog({ folder, onPick, onClose }) {
+  const current = folder?.color || null;
+  const pick = (color) => {
+    onPick(folder, color);
+    onClose();
+  };
+  const swatch = "w-8 h-8 rounded-full flex items-center justify-center ring-offset-2 ring-offset-surface transition-shadow";
+  return (
+    <Modal open={Boolean(folder)} title={folder ? `Colour of ${folder.name}` : ""} onClose={onClose}>
+      <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => pick(null)}
+          aria-label="Default colour"
+          aria-pressed={!current}
+          className={`${swatch} border border-edge bg-surface-hover ${!current ? "ring-2 ring-primary" : "hover:ring-2 hover:ring-edge-strong"}`}
+        >
+          <FolderIcon folder={folder ? { ...folder, color: null } : null} className="w-4 h-4" />
+        </button>
+        {FOLDER_COLORS.map((c) => (
+          <button
+            key={c.key}
+            type="button"
+            onClick={() => pick(c.key)}
+            aria-label={c.label}
+            aria-pressed={current === c.key}
+            className={`${swatch} ${c.swatch} ${current === c.key ? "ring-2 ring-primary" : "hover:ring-2 hover:ring-edge-strong"}`}
+          >
+            {current === c.key ? <CheckIcon className="w-4 h-4 text-white" /> : null}
+          </button>
+        ))}
+      </div>
+    </Modal>
   );
 }
 

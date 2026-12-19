@@ -55,8 +55,8 @@ function CaptureInner() {
   });
   const [text, setText] = useState(() => (typeof window !== "undefined" ? localStorage.getItem(DRAFT_KEY) || "" : ""));
   const [tasks, setTasks] = useState([]);
-  const [businesses, setBusinesses] = useState(null);
-  const [business, setBusiness] = useState(null);
+  const [areas, setAreas] = useState(null);
+  const [area, setArea] = useState(null);
   const [saving, setSaving] = useState(false);
   const [lastSaved, setLastSaved] = useState(null); // { kind, href }
   const textRef = useRef(null);
@@ -74,16 +74,17 @@ function CaptureInner() {
     textRef.current?.focus();
   }, [effectiveMode]);
 
-  // The businesses an idea can be for, fetched the first time Idea is open.
+  // The areas an idea can be for, fetched the first time Idea is open.
   useEffect(() => {
-    if (effectiveMode !== "idea" || businesses !== null || !ideasAvailable) return;
+    if (effectiveMode !== "idea" || areas !== null || !ideasAvailable) return;
     businessApi("/api/business/ideas")
       .then((res) => {
-        setBusinesses(res.businesses);
-        if (res.businesses.length === 1) setBusiness(res.businesses[0].id);
+        const list = res.areas || [];
+        setAreas(list);
+        if (list.length === 1) setArea(list[0].id);
       })
-      .catch(() => setBusinesses([]));
-  }, [effectiveMode, businesses, ideasAvailable]);
+      .catch(() => setAreas([]));
+  }, [effectiveMode, areas, ideasAvailable]);
 
   const { first, rest } = splitText(text);
 
@@ -100,7 +101,7 @@ function CaptureInner() {
       } else {
         await businessApi("/api/business/ideas", {
           method: "POST",
-          body: { title: first.slice(0, LIMITS.title), notes: rest.slice(0, LIMITS.notes), business, tasks: savedTasks(tasks), source: "capture" },
+          body: { title: first.slice(0, LIMITS.title), notes: rest.slice(0, LIMITS.notes), area, tasks: savedTasks(tasks), source: "capture" },
         });
         setLastSaved({ kind: "Idea", href: "/operations?section=inbox" });
       }
@@ -113,7 +114,7 @@ function CaptureInner() {
     } finally {
       setSaving(false);
     }
-  }, [first, rest, saving, effectiveMode, business, tasks]);
+  }, [first, rest, saving, effectiveMode, area, tasks]);
 
   const close = () => {
     if (window.history.length > 1) router.back();
@@ -181,16 +182,21 @@ function CaptureInner() {
 
         {effectiveMode === "idea" ? (
           <div className="space-y-3 pt-3 border-t border-edge">
-            {businesses?.length ? (
+            {areas?.length ? (
               <Dropdown
-                value={business}
-                onChange={setBusiness}
-                options={businesses.map((b) => ({ value: b.id, label: b.name }))}
-                placeholder="Which business is it for?"
+                value={area}
+                onChange={setArea}
+                options={areas.map((a) => ({ value: a.id, label: a.business && a.business.name !== a.name ? `${a.name} · ${a.business.name}` : a.name }))}
+                placeholder="Which area is it for?"
                 label="For"
               />
             ) : null}
-            <IdeaTasks idea={{ title: first, notes: rest }} tasks={tasks} onChange={setTasks} businessId={business} />
+            <IdeaTasks
+              idea={{ title: first, notes: rest }}
+              tasks={tasks}
+              onChange={setTasks}
+              businessId={areas?.find((a) => a.id === area)?.business?.id || null}
+            />
           </div>
         ) : null}
       </main>

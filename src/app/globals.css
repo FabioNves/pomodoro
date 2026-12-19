@@ -365,6 +365,20 @@ body {
    notebook/RichTextEditor.jsx). The editor stores plain HTML, so
    the tags it produces are styled here rather than with utilities.
    ═══════════════════════════════════════════════════════════════ */
+/* Images pasted into a note: as wide as the text at most; a faint outline
+   while one is still uploading. */
+.nb-editor img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0.5rem 0;
+  border-radius: 0.5rem;
+}
+.nb-editor img[data-nb-pending] {
+  opacity: 0.6;
+  outline: 2px dashed var(--color-edge, currentColor);
+}
+
 .nb-editor {
   font-size: 15px;
   font-weight: 400;

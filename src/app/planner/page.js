@@ -10,7 +10,6 @@ import React, {
 } from "react";
 import { datedTaskPlacement, preferredWeekPlans, combinedWeekPlans, weekTaskOwner } from "@/lib/calendarTasks.mjs";
 import Navbar from "@/components/Navbar";
-import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import { jwtDecode } from "jwt-decode";
@@ -25,19 +24,16 @@ import {
   IconDotsVertical,
   isInCurrentWeek,
   compareTasksByOrder,
-  TaskRow,
-  AddTaskModal,
 } from "@/components/planner/TaskRow";
-import { COLOR_PALETTES, autoShadeIndex, getPalette, getShadeClass, levelShadeClass } from "@/lib/habitPalettes";
+import { COLOR_PALETTES, autoShadeIndex, getPalette, levelShadeClass } from "@/lib/habitPalettes";
 import { getProjectColorMeta } from "@/lib/projectColors";
 import WeeklyRoutine from "@/components/WeeklyRoutine";
 import RoutineTasksView from "@/components/RoutineTasksView";
-import MilestoneStrip from "@/components/planner/MilestoneStrip";
 import ProjectManageModal from "@/components/planner/ProjectManageModal";
 import NewProjectModal from "@/components/planner/NewProjectModal";
 import SuggestDialog from "@/components/planner/SuggestDialog";
 import ProjectPageView from "@/components/planner/ProjectPageView";
-import TimelineView from "@/components/planner/TimelineView";
+import AreasOverview from "@/components/planner/AreasOverview";
 import TasksPanel from "@/components/planner/TasksPanel";
 import GoalsPanel from "@/components/goals/GoalsPanel";
 import { TaskDetailsProvider } from "@/components/planner/TaskDetails";
@@ -55,342 +51,6 @@ import { compareGoals, goalInPeriod, periodStart, reviewsOn, shiftDate } from "@
 /* ╔══════════════════════════════════════════════════════╗
    ║  Shared icons                                        ║
    ╚══════════════════════════════════════════════════════╝ */
-
-/* ╔══════════════════════════════════════════════════════╗
-   ║  TASKS TAB — colors, components, helpers             ║
-   ╚══════════════════════════════════════════════════════╝ */
-
-function ProjectColumn({
-  project,
-  tasks,
-  milestones,
-  onAddTask,
-  onToggleTask,
-  onCreateSubtask,
-  onDeleteTask,
-  onManage,
-  onMoveTask,
-  onSetScheduledDate,
-  onSetDates,
-  onSetTaskMilestone,
-  onRenameTask,
-  onToggleMilestone,
-  onOpenMilestone,
-}) {
-  const [newTitle, setNewTitle] = useState("");
-  const [newDate, setNewDate] = useState("");
-  const [showInput, setShowInput] = useState(false);
-  const [completedOpen, setCompletedOpen] = useState(false);
-  const [collapsed, setCollapsed] = useState(true);
-
-  const { thisWeekTasks, laterTasks, completedTopLevel, subtasksByParent } =
-    useMemo(() => {
-      const topLevel = [...tasks]
-        .filter((t) => !t.parentTask)
-        .sort(compareTasksByOrder);
-      const childrenByParent = new Map();
-      for (const t of tasks) {
-        if (!t.parentTask) continue;
-        const parentId = String(t.parentTask);
-        const list = childrenByParent.get(parentId) || [];
-        list.push(t);
-        childrenByParent.set(parentId, list);
-      }
-      for (const [k, list] of childrenByParent.entries()) {
-        childrenByParent.set(k, [...list].sort(compareTasksByOrder));
-      }
-      const activeTop = topLevel
-        .filter((t) => !t.completed)
-        .sort(compareTasksByOrder);
-      const thisWeek = activeTop.filter((t) => !t.scheduledForLater);
-      const later = activeTop.filter((t) => !!t.scheduledForLater);
-      const completedTop = topLevel
-        .filter((t) => t.completed)
-        .sort(compareTasksByOrder);
-      return {
-        thisWeekTasks: thisWeek,
-        laterTasks: later,
-        completedTopLevel: completedTop,
-        subtasksByParent: childrenByParent,
-      };
-    }, [tasks]);
-
-  const colorMeta = getProjectColorMeta(project.headerColor);
-
-  return (
-    <div className="w-full md:w-[340px] shrink-0">
-      <div className="bg-surface border border-edge rounded-2xl shadow-sm overflow-visible">
-        <div
-          className={`flex items-center justify-between px-4 py-3 border-b border-edge rounded-t-2xl ${collapsed ? "rounded-b-2xl md:rounded-b-none" : ""} ${colorMeta.headerClass}`}
-        >
-          <button
-            type="button"
-            className="md:hidden font-semibold text-fg truncate flex items-center gap-2"
-            onClick={() => setCollapsed((v) => !v)}
-          >
-            <svg
-              className={`w-4 h-4 transition-transform ${collapsed ? "" : "rotate-90"}`}
-              fill="none"
-              stroke="currentColor"
-              viewBox="0 0 24 24"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M9 5l7 7-7 7"
-              />
-            </svg>
-            {project.name}
-          </button>
-          <div className="hidden md:block font-semibold text-fg truncate">
-            {project.name}
-          </div>
-          <button
-            type="button"
-            className="text-fg-subtle hover:text-fg p-1"
-            aria-label="Project menu"
-            onClick={(e) => {
-              e.stopPropagation();
-              onManage(project, "project");
-            }}
-          >
-            <IconDotsVertical className="w-5 h-5" />
-          </button>
-        </div>
-
-        <div className={`${collapsed ? "hidden md:block" : "block"}`}>
-          <MilestoneStrip
-            milestones={milestones}
-            tasks={tasks}
-            onManage={(tab) => onManage(project, tab)}
-            onToggleComplete={onToggleMilestone}
-            onOpenMilestone={(m) => onOpenMilestone(project, m)}
-          />
-          <div className="px-2 py-2">
-            <div className="px-2 pb-2">
-              <button
-                type="button"
-                className="w-full text-left text-sm text-primary hover:text-primary-hover font-medium"
-                onClick={() => {
-                  setNewTitle("");
-                  setNewDate("");
-                  setShowInput(true);
-                }}
-              >
-                + Add a task
-              </button>
-            </div>
-
-            <AddTaskModal
-              open={showInput}
-              projectName={project.name}
-              title={newTitle}
-              setTitle={setNewTitle}
-              date={newDate}
-              setDate={setNewDate}
-              onCancel={() => setShowInput(false)}
-              onSubmit={() => {
-                const title = newTitle.trim();
-                if (!title) return;
-                onAddTask(project, title, newDate || null);
-                setNewTitle("");
-                setNewDate("");
-                setShowInput(false);
-              }}
-            />
-
-            <div className="px-2 mt-1">
-              <div className="flex items-center gap-2 py-1 px-1">
-                <span className="text-[11px] font-semibold text-fg-subtle uppercase tracking-wider whitespace-nowrap">
-                  This Week
-                </span>
-                <div className="flex-1 h-px bg-edge" />
-              </div>
-            </div>
-            <div
-              className="space-y-0.5 min-h-[28px]"
-              onDragOver={(e) => {
-                e.preventDefault();
-                e.dataTransfer.dropEffect = "move";
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                const draggedId = e.dataTransfer.getData("text/plain");
-                if (!draggedId) return;
-                onMoveTask?.({
-                  taskId: draggedId,
-                  toProjectId: project._id,
-                  beforeTaskId: null,
-                  scheduledForLater: false,
-                });
-              }}
-            >
-              {thisWeekTasks.length ? (
-                thisWeekTasks.map((t) => (
-                  <TaskRow
-                    key={t._id}
-                    task={t}
-                    subtasks={subtasksByParent.get(String(t._id)) || []}
-                    onToggle={onToggleTask}
-                    onCreateSubtask={(parent, title) =>
-                      onCreateSubtask(project, parent, title)
-                    }
-                    onDeleteTask={onDeleteTask}
-                    onMoveTask={onMoveTask}
-                    onSetScheduledDate={onSetScheduledDate}
-                    onSetDates={onSetDates}
-                    onSetMilestone={onSetTaskMilestone}
-                    onRenameTask={onRenameTask}
-                    milestones={milestones}
-                    showMilestoneBadge
-                    projectId={project._id}
-                    scheduledForLater={false}
-                  />
-                ))
-              ) : (
-                <div className="px-4 py-2 text-xs text-fg-subtle italic">
-                  No tasks this week
-                </div>
-              )}
-            </div>
-
-            <div className="px-2 mt-3">
-              <div className="flex items-center gap-2 py-1 px-1">
-                <span className="text-[11px] font-semibold text-fg-subtle uppercase tracking-wider whitespace-nowrap">
-                  Later
-                </span>
-                <div className="flex-1 h-px bg-edge" />
-              </div>
-            </div>
-            <div
-              className="space-y-0.5 min-h-[28px]"
-              onDragOver={(e) => {
-                e.preventDefault();
-                e.dataTransfer.dropEffect = "move";
-              }}
-              onDrop={(e) => {
-                e.preventDefault();
-                const draggedId = e.dataTransfer.getData("text/plain");
-                if (!draggedId) return;
-                onMoveTask?.({
-                  taskId: draggedId,
-                  toProjectId: project._id,
-                  beforeTaskId: null,
-                  scheduledForLater: true,
-                });
-              }}
-            >
-              {laterTasks.length ? (
-                laterTasks.map((t) => (
-                  <TaskRow
-                    key={t._id}
-                    task={t}
-                    subtasks={subtasksByParent.get(String(t._id)) || []}
-                    onToggle={onToggleTask}
-                    onCreateSubtask={(parent, title) =>
-                      onCreateSubtask(project, parent, title)
-                    }
-                    onDeleteTask={onDeleteTask}
-                    onMoveTask={onMoveTask}
-                    onSetScheduledDate={onSetScheduledDate}
-                    onSetDates={onSetDates}
-                    onSetMilestone={onSetTaskMilestone}
-                    onRenameTask={onRenameTask}
-                    milestones={milestones}
-                    showMilestoneBadge
-                    projectId={project._id}
-                    scheduledForLater={true}
-                  />
-                ))
-              ) : (
-                <div className="px-4 py-2 text-xs text-fg-subtle italic">
-                  No tasks scheduled for later
-                </div>
-              )}
-            </div>
-
-            <div className="px-2 pb-3">
-              <button
-                type="button"
-                className="w-full flex items-center justify-between px-2 py-2 rounded-lg hover:bg-surface-hover text-sm text-fg-muted"
-                onClick={() => setCompletedOpen((v) => !v)}
-              >
-                <span>Completed ({completedTopLevel.length})</span>
-                <IconChevron open={completedOpen} className="w-4 h-4" />
-              </button>
-
-              <AnimatePresence>
-                {completedOpen ? (
-                  <motion.div
-                    className="mt-1"
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={{ opacity: 0, height: 0 }}
-                  >
-                    {completedTopLevel.length ? (
-                      <div className="space-y-0.5">
-                        {completedTopLevel.map((t) => (
-                          <TaskRow
-                            key={t._id}
-                            task={t}
-                            subtasks={subtasksByParent.get(String(t._id)) || []}
-                            onToggle={onToggleTask}
-                            onCreateSubtask={(parent, title) =>
-                              onCreateSubtask(project, parent, title)
-                            }
-                            onDeleteTask={onDeleteTask}
-                            onRenameTask={onRenameTask}
-                          />
-                        ))}
-                      </div>
-                    ) : (
-                      <div className="px-2 py-2 text-sm text-fg-subtle">
-                        No completed tasks
-                      </div>
-                    )}
-                  </motion.div>
-                ) : null}
-              </AnimatePresence>
-            </div>
-
-            <div className="px-2 pb-3">
-              <Link
-                href={`/planner?tab=routines&view=cycles`}
-                onClick={(e) => {
-                  e.preventDefault();
-                  if (typeof window !== "undefined") {
-                    window.dispatchEvent(
-                      new CustomEvent("planner:open-routines", {
-                        detail: { projectId: project._id },
-                      }),
-                    );
-                  }
-                }}
-                className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-primary hover:bg-primary-soft transition-colors"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  className="w-4 h-4"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M4 6h16M4 12h16M4 18h7"
-                  />
-                </svg>
-                Cycles
-              </Link>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 /* ╔══════════════════════════════════════════════════════╗
    ║  HABITS TAB — palettes, helpers, components          ║
@@ -1166,7 +826,8 @@ function EditWeekModal({ weekPlan, projects, onSave, onCancel }) {
 // Routines section with a view switch inside it. A cycle is a recurring task;
 // the model behind it is still RoutineTask.
 const TABS = [
-  { key: "tasks", label: "Tasks" },
+  // Key kept as "tasks" so old links (?tab=tasks) still open it.
+  { key: "tasks", label: "Areas" },
   { key: "goals", label: "Goals" },
   { key: "calendar", label: "Calendar" },
   { key: "schedule", label: "Schedule" },
@@ -1185,12 +846,16 @@ const DEFAULT_ROUTINE_VIEW = "habits";
 const LEGACY_TABS = { habits: { tab: "routines", view: "habits" }, rituals: { tab: "routines" } };
 const LEGACY_VIEWS = { routines: "cycles" };
 
+// Areas tab views. An area is a Planner project (Lexis Hub, D-Movez…); the
+// projects inside it are its milestones. Overview = the timeline with every
+// area and its projects below; Area = one area's page, with its projects and
+// tasks. ?view=timeline and ?view=board (older links) open the overview.
 const TASK_VIEWS = [
-  { key: "board", label: "Board", hint: "Every project as a column" },
-  { key: "project", label: "Project", hint: "One project: milestones and tasks" },
-  { key: "timeline", label: "Timeline", hint: "Projects, milestones and tasks on a time axis" },
+  { key: "overview", label: "Overview", hint: "The timeline, and every area with its projects" },
+  { key: "project", label: "Area", hint: "One area: its projects and tasks" },
 ];
-const DEFAULT_TASK_VIEW = "board";
+const LEGACY_TASK_VIEWS = { timeline: "overview", board: "overview" };
+const DEFAULT_TASK_VIEW = "overview";
 
 /* ╔══════════════════════════════════════════════════════╗
    ║  Page (inner — uses useSearchParams)                 ║
@@ -1223,7 +888,7 @@ function PlannerPageInner() {
   const viewParam = searchParams.get("view");
   const tasksView = TASK_VIEWS.some((v) => v.key === viewParam)
     ? viewParam
-    : DEFAULT_TASK_VIEW;
+    : LEGACY_TASK_VIEWS[viewParam] || DEFAULT_TASK_VIEW;
   const selectedProjectId = searchParams.get("project");
 
   // Calendar + Tasks side by side: ?tab=calendar&view=split. The tasks
@@ -1792,14 +1457,6 @@ function PlannerPageInner() {
       }
     },
     [refreshMilestones],
-  );
-
-  const toggleMilestoneComplete = useCallback(
-    (milestone) =>
-      updateMilestone(milestone, {
-        status: milestone.status === "completed" ? "active" : "completed",
-      }),
-    [updateMilestone],
   );
 
   const openManage = useCallback((project, tab = "project") => {
@@ -2560,7 +2217,7 @@ function PlannerPageInner() {
         className="w-full flex items-center justify-between px-2 py-2 rounded-lg hover:bg-surface-hover"
         onClick={() => setProjectsOpen((v) => !v)}
       >
-        <span className="font-semibold">Projects</span>
+        <span className="font-semibold">Areas</span>
         <IconChevron open={projectsOpen} className="w-4 h-4" />
       </button>
 
@@ -2593,7 +2250,7 @@ function PlannerPageInner() {
                       type="button"
                       className="flex-1 min-w-0 truncate text-left py-0.5"
                       onClick={() => openProjectPage(p)}
-                      title="Open project page"
+                      title="Open area page"
                     >
                       {p.name}
                     </button>
@@ -2613,7 +2270,7 @@ function PlannerPageInner() {
               })}
               {!projects.length ? (
                 <div className="px-3 py-2 text-sm text-fg-subtle">
-                  No projects yet
+                  No areas yet
                 </div>
               ) : null}
             </div>
@@ -2624,7 +2281,7 @@ function PlannerPageInner() {
                 className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-edge text-sm font-medium hover:bg-surface-hover"
                 onClick={() => setNewProjectOpen(true)}
               >
-                + Create new project
+                + New area
               </button>
             </div>
           </motion.div>
@@ -2788,7 +2445,7 @@ function PlannerPageInner() {
             })}
             {!projects.length ? (
               <div className="text-fg-muted px-2 py-4">
-                Create a project in the Tasks tab first.
+                Create an area in the Areas tab first.
               </div>
             ) : null}
           </div>
@@ -2811,7 +2468,7 @@ function PlannerPageInner() {
             <p className="text-lg">
               {projects.length
                 ? "Select a project"
-                : "Create a project in the Tasks tab to get started"}
+                : "Create an area in the Areas tab to get started"}
             </p>
           </div>
         )}
@@ -2869,7 +2526,7 @@ function PlannerPageInner() {
       <div
         className="inline-flex gap-0.5 p-0.5 rounded-lg bg-surface border border-edge"
         role="tablist"
-        aria-label="Tasks view"
+        aria-label="Areas view"
       >
         {TASK_VIEWS.map((v) => {
           const isActive = tasksView === v.key;
@@ -2883,7 +2540,7 @@ function PlannerPageInner() {
               onClick={() =>
                 setTasksView(
                   v.key,
-                  v.key === "project" && !selectedProjectId && projects.length === 1
+                  v.key === "project" && !selectedProjectId && projects.length
                     ? projects[0]._id
                     : undefined,
                 )
@@ -2918,7 +2575,7 @@ function PlannerPageInner() {
         className="ml-auto md:hidden shrink-0 whitespace-nowrap px-2.5 py-1 rounded-md bg-primary text-primary-fg text-xs font-medium"
         onClick={() => setNewProjectOpen(true)}
       >
-        + Project
+        + Area
       </button>
     </div>
   );
@@ -2927,45 +2584,16 @@ function PlannerPageInner() {
     <div className="h-full flex flex-col">
       {renderTasksViewSwitcher()}
       <div className="flex-1 min-h-0">
-        {tasksView === "board" ? (
-          <div className="h-full overflow-y-auto">
-            <div className="flex flex-col md:flex-row md:flex-wrap items-stretch md:items-start gap-4 p-4 md:pr-8">
-              {projects.map((p) => (
-                <ProjectColumn
-                  key={p._id}
-                  project={p}
-                  tasks={tasksByProject.get(String(p._id)) || []}
-                  milestones={milestonesByProject.get(String(p._id)) || []}
-                  onAddTask={addTask}
-                  onToggleTask={toggleTask}
-                  onCreateSubtask={createSubtask}
-                  onDeleteTask={deleteTask}
-                  onManage={openManage}
-                  onMoveTask={moveTask}
-                  onSetScheduledDate={setTaskScheduledDate}
-                  onSetDates={setTaskDates}
-                  onSetTaskMilestone={setTaskMilestone}
-                  onRenameTask={renameTask}
-                  onToggleMilestone={toggleMilestoneComplete}
-                  onOpenMilestone={(project) => openProjectPage(project)}
-                />
-              ))}
-
-              {!projects.length ? (
-                <div className="text-fg-muted px-4 py-4">
-                  Create a project to start adding tasks.
-                </div>
-              ) : null}
-            </div>
-          </div>
-        ) : tasksView === "timeline" ? (
-          <TimelineView
+        {tasksView === "overview" ? (
+          <AreasOverview
             projects={projects}
             milestones={milestones}
             tasks={tasks}
-            onOpenProject={openProjectPage}
-            onOpenMilestone={(project) => project && openProjectPage(project)}
+            tasksByProject={tasksByProject}
+            onOpenArea={openProjectPage}
             onManageProject={(project, tab = "project") => openManage(project, tab)}
+            onNewArea={() => setNewProjectOpen(true)}
+            canAddIdea={Boolean(access.feature("business")?.allowed)}
           />
         ) : (
           <ProjectPageView
@@ -2994,6 +2622,7 @@ function PlannerPageInner() {
             }
             onAddTask={addTask}
             onUpdateMilestone={updateMilestone}
+            onUpdateProject={(patch) => selectedProject && updateProject(selectedProject, patch)}
           />
         )}
       </div>

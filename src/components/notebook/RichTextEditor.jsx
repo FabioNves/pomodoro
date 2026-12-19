@@ -2,12 +2,16 @@
 
 // Rich-text editor for one tab: a contentEditable surface driven by the
 // browser's editing commands, with a toolbar (paragraph styles, lists,
-// checklists, colours, alignment, links, note links), keyboard shortcuts
-// and paste sanitising. Content in and out is HTML; the parent sanitises it
+// checklists, colours, alignment, links, note links, images), keyboard
+// shortcuts and paste sanitising. Images (pasted, dropped or picked) show at
+// once from a local preview while they upload; the note then keeps only the
+// file id (src/lib/notebook/noteImages.js). Content in and out is HTML; the parent sanitises it
 // again before saving.
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import toast from "react-hot-toast";
 import { sanitizeHtml } from "@/lib/notebook/sanitize";
+import { uploadNoteImage } from "@/lib/notebook/noteImageUpload";
 import { IconChevronDown, IconLink, IconNote, IconPlus } from "@/components/notebook/notebookUi";
 
 const icon = (path) =>
@@ -29,6 +33,7 @@ const icon = (path) =>
   };
 
 const IconUndo = icon("M3 7v6h6M21 17a9 9 0 00-15-6.7L3 13");
+const IconImage = icon("M4 5h16v14H4zM4 15l4.5-4.5 4 4 2.5-2.5L20 17M15.5 9.5h.01");
 const IconRedo = icon("M21 7v6h-6M3 17a9 9 0 0115-6.7L21 13");
 const IconBold = icon("M7 5h6a3.5 3.5 0 010 7H7zM7 12h7a3.5 3.5 0 010 7H7z");
 const IconItalic = icon("M10 5h8M6 19h8M14 5l-4 14");
@@ -519,8 +524,55 @@ export default function RichTextEditor({ initialHtml, onChange, onSaveNow, place
     }
   };
 
+  const fileInputRef = useRef(null);
+  const imagesOf = (list) => Array.from(list || []).filter((f) => f && /^image\//.test(f.type));
+
+  /** Puts each image at the caret straight away (local preview), then uploads it. */
+  const insertImages = (files) => {
+    const el = editorRef.current;
+    if (!el || !files.length) return;
+    for (const file of files) {
+      const token = Math.random().toString(36).slice(2);
+      const preview = URL.createObjectURL(file);
+      exec("insertHTML", `<img data-nb-pending="${token}" src="${preview}" alt=""><br>`);
+      saveSelection(); // the next image goes after this one
+      const find = () => el.querySelector(`img[data-nb-pending="${token}"]`);
+      uploadNoteImage(file)
+        .then((fileId) => {
+          const img = find();
+          if (!img) return; // deleted before the upload finished
+          img.setAttribute("data-nb-file", fileId);
+          img.removeAttribute("data-nb-pending");
+          emit();
+        })
+        .catch((error) => {
+          find()?.remove();
+          URL.revokeObjectURL(preview);
+          emit();
+          toast.error(error?.message || "Could not add the image.");
+        });
+    }
+    emit();
+  };
+
+  const onDrop = (e) => {
+    const images = imagesOf(e.dataTransfer?.files);
+    if (!images.length) return;
+    e.preventDefault();
+    // The caret goes where the image was dropped.
+    const range = document.caretRangeFromPoint?.(e.clientX, e.clientY);
+    if (range && isInside(range.startContainer)) savedRange.current = range;
+    insertImages(images);
+  };
+
   const onPaste = (e) => {
     e.preventDefault();
+    const images = imagesOf(e.clipboardData?.files);
+    if (images.length) {
+      saveSelection();
+      insertImages(images);
+      return;
+    }
     const html = e.clipboardData.getData("text/html");
     const text = e.clipboardData.getData("text/plain");
     if (html) exec("insertHTML", sanitizeHtml(html));
@@ -791,6 +843,25 @@ export default function RichTextEditor({ initialHtml, onChange, onSaveNow, place
         >
           <span className="font-mono">[[ ]]</span>
         </ToolButton>
+        <ToolButton
+          Icon={IconImage}
+          label="Image (or paste one)"
+          onClick={() => {
+            saveSelection();
+            fileInputRef.current?.click();
+          }}
+        />
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => {
+            insertImages(imagesOf(e.target.files));
+            e.target.value = "";
+          }}
+        />
         <ToolButton Icon={IconRule} label="Horizontal rule" onClick={() => exec("insertHorizontalRule")} />
         <ToolButton Icon={IconEraser} label="Clear formatting" onClick={() => exec("removeFormat")} />
       </div>
@@ -824,6 +895,7 @@ export default function RichTextEditor({ initialHtml, onChange, onSaveNow, place
             onKeyUp={refreshFormat}
             onMouseUp={refreshFormat}
             onPaste={onPaste}
+            onDrop={onDrop}
             onClick={onClick}
           />
         </div>

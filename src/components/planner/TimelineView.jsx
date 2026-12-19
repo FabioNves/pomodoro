@@ -8,6 +8,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getProjectColorMeta } from "@/lib/projectColors";
+import { HelpTip } from "@/components/business/IdeaTasks";
 import {
   compareMilestones,
   formatDateRange,
@@ -105,6 +106,9 @@ function buildRows(projects, milestones, tasks) {
 }
 
 export default function TimelineView({
+  // compact: inside the Areas overview, which lists every area below it, so
+  // no "Not scheduled" strip.
+  compact = false,
   projects = [],
   milestones = [],
   tasks = [],
@@ -201,7 +205,8 @@ export default function TimelineView({
   const todayLeft = x(range.today);
 
   return (
-    <div className="h-full flex flex-col">
+    // Compact: as tall as its rows, up to 60% of the screen.
+    <div className={compact ? "flex flex-col max-h-[60vh]" : "h-full flex flex-col"}>
       <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-2 md:pr-8">
         <div
           className="inline-flex gap-0.5 p-0.5 rounded-lg bg-surface border border-edge"
@@ -229,20 +234,20 @@ export default function TimelineView({
         >
           Today
         </button>
-        <span className="text-[11px] text-fg-subtle ml-auto">
-          Project bar, one lane per milestone, small marks for dated tasks. Click a bar to open it.
+        <span className="ml-auto">
+          <HelpTip>Each area gets a bar, with one lane per project (milestone) and small marks for dated tasks. Click a bar to open it.</HelpTip>
         </span>
       </div>
 
       <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto border-t border-edge">
-        <div style={{ width: labelWidth + width }} className="relative min-h-full">
+        <div style={{ width: labelWidth + width }} className={`relative ${compact ? "" : "min-h-full"}`}>
           {/* Axis header */}
           <div className="sticky top-0 z-20 flex bg-surface border-b border-edge" style={{ height: HEADER_HEIGHT }}>
             <div
               className="sticky left-0 z-30 shrink-0 bg-surface border-r border-edge flex items-end px-3 pb-1 text-[11px] text-fg-subtle"
               style={{ width: labelWidth }}
             >
-              {scheduled.length} project{scheduled.length === 1 ? "" : "s"} scheduled
+              {scheduled.length} area{scheduled.length === 1 ? "" : "s"} scheduled
             </div>
             <div className="relative shrink-0" style={{ width }}>
               {months.map((m) => (
@@ -307,7 +312,7 @@ export default function TimelineView({
                       {formatDateRange(row.span.start, row.span.end)}
                       {row.derived ? " · from contents" : ""}
                       {row.undatedMilestones
-                        ? ` · ${row.undatedMilestones} undated milestone${row.undatedMilestones === 1 ? "" : "s"}`
+                        ? ` · ${row.undatedMilestones} undated project${row.undatedMilestones === 1 ? "" : "s"}`
                         : ""}
                     </button>
                   </div>
@@ -358,7 +363,7 @@ export default function TimelineView({
                     style={{ ...barStyle(row.span), top: 10, height: 24 }}
                     onClick={() => onOpenProject?.(p)}
                     title={`${p.name}: ${formatDateRange(row.span.start, row.span.end)}${
-                      row.derived ? " (from its milestones and tasks)" : ""
+                      row.derived ? " (from its projects and tasks)" : ""
                     }`}
                   >
                     {barStyle(row.span).width > 110 ? p.name : ""}
@@ -430,9 +435,9 @@ export default function TimelineView({
         </div>
       </div>
 
-      {unscheduled.length ? (
+      {unscheduled.length && !compact ? (
         <div className="border-t border-edge px-4 py-2 md:pr-8 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted">
-          <span className="font-semibold text-fg-subtle uppercase tracking-wider text-[11px]">Not scheduled</span>
+          <span className="font-semibold text-fg-muted">Not scheduled:</span>
           {unscheduled.map((row) => {
             const color = getProjectColorMeta(row.project.headerColor);
             return (

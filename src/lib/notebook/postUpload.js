@@ -7,10 +7,10 @@ import { describeMedia } from "@/lib/notebook/media";
 import { mediaKindOf, mediaTypeOf, titleFromFileName } from "@/lib/notebook/posts";
 
 /** Sends one file in chunks and returns its id. `onProgress(0..1)`. */
-export async function uploadFile(file, { name, mime, onProgress, signal } = {}) {
+export async function uploadFile(file, { name, mime, use, onProgress, signal } = {}) {
   const start = await notebookApi("/api/notebook/posts/upload", {
     method: "POST",
-    body: { name: (name || file.name || "").slice(0, 255), mime: mime || file.type, size: file.size },
+    body: { name: (name || file.name || "").slice(0, 255), mime: mime || file.type, size: file.size, ...(use ? { use } : {}) },
     signal,
   });
   const { fileId, chunkSize, chunkCount } = start;

@@ -412,7 +412,10 @@ export function ideaStateOf(idea, items = [], today = null) {
   return "inbox";
 }
 
-/** The ideas that are planned and still have open work. */
+/**
+ * The ideas that are planned and still have open work, and count against
+ * the limit: a quick job (kind "quick") does not.
+ */
 export function activeIdeasOf(ideas = [], items = []) {
   const byIdea = new Map();
   for (const item of items) {
@@ -420,7 +423,37 @@ export function activeIdeasOf(ideas = [], items = []) {
     if (!byIdea.has(item.idea)) byIdea.set(item.idea, []);
     byIdea.get(item.idea).push(item);
   }
-  return ideas.filter((idea) => ideaStateOf(idea, byIdea.get(idea.id) || []) === "active");
+  return ideas.filter((idea) => idea.kind !== "quick" && ideaStateOf(idea, byIdea.get(idea.id) || []) === "active");
+}
+
+/**
+ * How big a planned idea is: "quick" (a checklist, no schedule, not counted
+ * against the idea limit) when it is at most LIMITS.quickTasks tasks and
+ * LIMITS.quickHours expected hours, else "project".
+ */
+export function ideaKindOf(tasks = [], { quickHours = 4, quickTasks = 5 } = {}) {
+  const list = Array.isArray(tasks) ? tasks : [];
+  if (list.length > quickTasks) return "project";
+  return totalHours(list).expected <= quickHours ? "quick" : "project";
+}
+
+/**
+ * Where a project is in the three steps of project management (the UE
+ * course: planeamento, programação, controlo), from its tasks:
+ *   plan      no tasks yet, or open tasks without a time estimate
+ *   schedule  every task has a time and nothing has started
+ *   control   work has started
+ *   done      every task is completed
+ * A quick job skips "schedule": it goes from plan to control.
+ */
+export function projectStepOf(items = [], kind = "project") {
+  if (!items.length) return "plan";
+  if (items.every((item) => item.status === "completed")) return "done";
+  const open = items.filter((item) => item.status !== "completed");
+  const started = items.some((item) => item.status === "in_progress" || item.status === "completed");
+  if (started) return "control";
+  if (kind === "quick") return "plan";
+  return open.some((item) => normaliseEstimate(item.estimate) == null) ? "plan" : "schedule";
 }
 
 /**
@@ -725,7 +758,10 @@ export function pathVariance(tasks = [], edges = [], cpm = new Map()) {
  *
  *   businesses  [{ id, name, target? }]   (their order is the rank; target
  *               "YYYY-MM-DD" is the day the business should be done by)
- *   items       [{ id, business, title, phase, status, estimate, order? }]
+ *   projects    [{ id, business, name, target?, kind? }]  (optional: the
+ *               critical path is worked out per project, and per business
+ *               for its work outside projects; each gets dates and chance)
+ *   items       [{ id, business, project?, title, phase, status, estimate, order? }]
  *   dependencies [{ item, dependsOn }]
  *
  * Completed items are left out, and with them the edges to them. Items with
@@ -735,7 +771,7 @@ export function pathVariance(tasks = [], edges = [], cpm = new Map()) {
  * plan get a 90% date next to the expected one, and a business with a target
  * date gets the chance of being done by it.
  */
-export function planSchedule({ businesses = [], items = [], dependencies = [], mode = "solo", hoursPerDay = 4, workdays = [1, 2, 3, 4, 5], today }) {
+export function planSchedule({ businesses = [], projects = [], items = [], dependencies = [], mode = "solo", hoursPerDay = 4, workdays = [1, 2, 3, 4, 5], today }) {
   const open = items.filter((item) => item.status !== "completed");
   const openIds = new Set(open.map((item) => item.id));
   const edges = dependencies.filter((d) => openIds.has(d.item) && openIds.has(d.dependsOn));
@@ -743,19 +779,24 @@ export function planSchedule({ businesses = [], items = [], dependencies = [], m
   const hoursOfItem = (item) => expectedHours(item.estimate) ?? 0;
   const varianceOf = new Map(open.map((item) => [item.id, estimateVariance(item.estimate)]));
 
-  // CPM per business.
+  // CPM per project, and per business for its own work outside projects:
+  // a project is the unit the critical path is about.
+  const businessIds = new Set(businesses.map((b) => b.id));
+  const projectIds = new Set(projects.filter((p) => businessIds.has(p.business)).map((p) => p.id));
+  const groupOf = (item) => (item.project && projectIds.has(item.project) ? item.project : item.business);
+  const groups = [...businesses.map((b) => b.id), ...projectIds];
   const cpm = new Map();
-  const lengthByBusiness = new Map();
+  const lengthByGroup = new Map();
   // The variance of each item's finish: along its longest path (parallel)
   // or of everything done before it and itself (solo, one person in turn).
   const pathVar = new Map();
-  for (const business of businesses) {
-    const tasks = open.filter((item) => item.business === business.id).map((item) => ({ id: item.id, hours: hoursOfItem(item) }));
+  for (const group of groups) {
+    const tasks = open.filter((item) => businessIds.has(item.business) && groupOf(item) === group).map((item) => ({ id: item.id, hours: hoursOfItem(item) }));
     const ids = new Set(tasks.map((t) => t.id));
     const own = edges.filter((e) => ids.has(e.item));
     const result = criticalPath(tasks, own);
     for (const [id, node] of result.byId) cpm.set(id, node);
-    lengthByBusiness.set(business.id, result.length);
+    lengthByGroup.set(group, result.length);
     if (mode === "parallel") {
       const paths = pathVariance(tasks.map((t) => ({ id: t.id, variance: varianceOf.get(t.id) })), own, result.byId);
       for (const [id, v] of paths) pathVar.set(id, v);
@@ -798,6 +839,7 @@ export function planSchedule({ businesses = [], items = [], dependencies = [], m
         title: item.title,
         phase: item.phase,
         status: item.status,
+        project: item.project && projectIds.has(item.project) ? item.project : null,
         link: item.link || null,
         hours,
         missing: item.estimate == null,
@@ -840,7 +882,7 @@ export function planSchedule({ businesses = [], items = [], dependencies = [], m
       hours: Math.round(mine.reduce((sum, row) => sum + row.hours, 0) * 10) / 10,
       critical: mine.filter((row) => row.critical).length,
       missing: mine.filter((row) => row.missing).length,
-      cpmHours: lengthByBusiness.get(business.id) || 0,
+      cpmHours: Math.max(lengthByGroup.get(business.id) || 0, ...projects.filter((p) => p.business === business.id).map((p) => lengthByGroup.get(p.id) || 0)),
       finishDay: mine.length ? calendar.at(finish, { end: true }).day : null,
       finishOffset: calendar.at(finish, { end: true }).offset,
       sigma,
@@ -852,10 +894,36 @@ export function planSchedule({ businesses = [], items = [], dependencies = [], m
       chance: target && mine.length ? chanceToFinish(finish, sigma, available) : null,
     };
   });
+  const perProject = projects
+    .filter((project) => projectIds.has(project.id))
+    .map((project) => {
+      const mine = rows.filter((row) => row.project === project.id);
+      const { finish, sigma, finish90 } = endOf(mine);
+      const target = /^\d{4}-\d{2}-\d{2}$/.test(project.target || "") ? project.target : null;
+      return {
+        id: project.id,
+        business: project.business,
+        name: project.name,
+        kind: project.kind || "project",
+        open: mine.length,
+        hours: Math.round(mine.reduce((sum, row) => sum + row.hours, 0) * 10) / 10,
+        critical: mine.filter((row) => row.critical).length,
+        missing: mine.filter((row) => row.missing).length,
+        cpmHours: lengthByGroup.get(project.id) || 0,
+        finishDay: mine.length ? calendar.at(finish, { end: true }).day : null,
+        finishOffset: calendar.at(finish, { end: true }).offset,
+        sigma,
+        finish90Day: mine.length ? calendar.at(finish90, { end: true }).day : null,
+        finish90Offset: calendar.at(finish90, { end: true }).offset,
+        target,
+        chance: target && mine.length ? chanceToFinish(finish, sigma, calendar.hoursUntil(target)) : null,
+      };
+    });
   const end = endOf(rows);
   return {
     rows,
     businesses: perBusiness,
+    projects: perProject,
     totalHours: Math.round(rows.reduce((sum, row) => sum + row.hours, 0) * 10) / 10,
     missing: rows.filter((row) => row.missing).length,
     finishDay: rows.length ? calendar.at(end.finish, { end: true }).day : today,
@@ -863,5 +931,116 @@ export function planSchedule({ businesses = [], items = [], dependencies = [], m
     finish90Day: rows.length ? calendar.at(end.finish90, { end: true }).day : today,
     days: Math.max(1, Math.ceil(Math.max(0, ...rows.map((row) => row.slackEndOffset ?? row.endOffset), ...perBusiness.map((b) => (b.open ? b.finish90Offset : 0))))),
     calendar,
+  };
+}
+
+/* ── crashing: what to rush to make a date ─────────────── */
+//
+// When a business's "done by" date is at risk, shorten its items one step
+// at a time, always where an hour saved costs least (the textbook crashing
+// rule), until its 90% date fits the target or nothing more can be rushed.
+// Every step re-runs the whole plan, so it works the same for "Just me" and
+// "Parallel", and an item off the critical path is never paid for.
+//
+// An item can be rushed down to `crash.hours` at `crash.cost` extra (linear
+// in between), or, without that, down to its best case at an unknown cost
+// (tried after every item with a known cost).
+
+/** An estimate with the same shape and a new expected time. */
+export function scaleEstimate(estimate, hours) {
+  const e = normaliseEstimate(estimate);
+  const expected = expectedHours(e);
+  if (!e || !expected) return e;
+  const ratio = Math.max(0, hours) / expected;
+  return { optimistic: e.optimistic * ratio, likely: e.likely * ratio, pessimistic: e.pessimistic * ratio };
+}
+
+/** How far an item could be rushed: { floor, costPerHour (null = unknown) } or null. */
+export function crashRoom(item) {
+  const expected = expectedHours(item?.estimate);
+  if (!expected || item.status === "completed") return null;
+  const set = item.crash && Number.isFinite(Number(item.crash.hours)) ? Math.max(0, Number(item.crash.hours)) : null;
+  const floor = set ?? normaliseEstimate(item.estimate).optimistic;
+  if (!(floor < expected - EPS)) return null;
+  const cost = set != null && item.crash.cost != null && Number.isFinite(Number(item.crash.cost)) ? Number(item.crash.cost) : null;
+  return { floor, costPerHour: cost == null ? null : cost / (expected - floor) };
+}
+
+/**
+ * The cheapest way to get a business, or a project, done by its target with
+ * 90% certainty. `input` is what planSchedule takes; `businessId` the id of
+ * the business or project to speed up.
+ *
+ * Returns { steps: [{ id, title, from, to, cost }] (cost null = unknown),
+ * cost (the known part), unknown (steps without a cost), before, after,
+ * reached } where before/after are { finishDay, finish90Day, chance }.
+ */
+export function crashPlan(input, businessId, { step = 1, maxSteps = 200 } = {}) {
+  const items = input.items.map((item) => ({ ...item }));
+  const outcome = () => {
+    const plan = planSchedule({ ...input, items });
+    const b = plan.businesses.find((x) => x.id === businessId) || plan.projects.find((x) => x.id === businessId);
+    return b ? { finishDay: b.finishDay, finish90Day: b.finish90Day, chance: b.chance, target: b.target, plan } : null;
+  };
+  const first = outcome();
+  const summary = (o) => (o ? { finishDay: o.finishDay, finish90Day: o.finish90Day, chance: o.chance } : null);
+  if (!first || !first.target) return { steps: [], cost: 0, unknown: 0, before: summary(first), after: summary(first), reached: false };
+
+  const calendar = first.plan.calendar;
+  const available = calendar.hoursUntil(first.target);
+  // The 90% end in hours of work, read from the rows (offsets are calendar days).
+  const end90 = (o) => {
+    const mine = o.plan.rows.filter((row) => row.business === businessId || row.project === businessId);
+    const finish = Math.max(0, ...mine.map((row) => row.finish));
+    const sigma = Math.max(0, ...mine.filter((row) => row.finish > finish - EPS).map((row) => row.sigma));
+    return finish + PERT_Z90 * sigma;
+  };
+
+  const rooms = new Map();
+  for (const item of items) {
+    if (item.business !== businessId && item.project !== businessId) continue;
+    const room = crashRoom(item);
+    if (room) rooms.set(item.id, { ...room, start: expectedHours(item.estimate) });
+  }
+  const done = new Map();
+  let current = first;
+  let currentEnd = end90(first);
+  for (let n = 0; n < maxSteps && currentEnd > available + EPS; n += 1) {
+    let best = null;
+    for (const [id, room] of rooms) {
+      const item = items.find((x) => x.id === id);
+      const now = expectedHours(item.estimate);
+      const cut = Math.min(step, now - room.floor);
+      if (cut < 0.05) continue;
+      const saved = item.estimate;
+      item.estimate = scaleEstimate(saved, now - cut);
+      const tried = outcome();
+      const gain = currentEnd - end90(tried);
+      item.estimate = saved;
+      if (gain < 0.01) continue;
+      // Known costs first, cheapest per hour of the end saved; then unknown.
+      const rank = [room.costPerHour == null ? 1 : 0, room.costPerHour == null ? -gain : (room.costPerHour * cut) / gain];
+      if (!best || rank[0] < best.rank[0] || (rank[0] === best.rank[0] && rank[1] < best.rank[1] - EPS)) best = { id, cut, rank, now };
+    }
+    if (!best) break;
+    const item = items.find((x) => x.id === best.id);
+    item.estimate = scaleEstimate(item.estimate, best.now - best.cut);
+    const room = rooms.get(best.id);
+    const entry = done.get(best.id) || { id: best.id, title: item.title, from: room.start, to: room.start, cost: room.costPerHour == null ? null : 0 };
+    entry.to = Math.round((best.now - best.cut) * 10) / 10;
+    if (entry.cost != null) entry.cost = Math.round(room.costPerHour * (room.start - entry.to) * 100) / 100;
+    done.set(best.id, entry);
+    current = outcome();
+    currentEnd = end90(current);
+  }
+  const steps = [...done.values()];
+  return {
+    steps,
+    cost: Math.round(steps.reduce((sum, s) => sum + (s.cost || 0), 0) * 100) / 100,
+    unknown: steps.filter((s) => s.cost == null).length,
+    before: summary(first),
+    after: summary(current),
+    reached: currentEnd <= available + EPS,
+    estimates: new Map(steps.map((s) => [s.id, items.find((x) => x.id === s.id).estimate])),
   };
 }

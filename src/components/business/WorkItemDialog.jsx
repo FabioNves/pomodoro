@@ -140,6 +140,72 @@ function EstimateRow({ item, onUpdate }) {
   );
 }
 
+/**
+ * How fast the item could go if rushed (an agent, paid help, less scope)
+ * and the extra cost. The Plan uses it to suggest what to speed up when a
+ * done-by date is at risk; without it, the best case at an unknown cost.
+ */
+function RushRow({ item, onUpdate }) {
+  const toText = (crash) => ({ hours: crash?.hours ?? "", cost: crash?.cost ?? "" });
+  const [values, setValues] = useState(() => toText(item.crash));
+  useEffect(() => {
+    setValues(toText(item.crash));
+  }, [item.id, item.crash]);
+
+  const commit = () => {
+    const hours = values.hours === "" ? null : Number(values.hours);
+    const cost = values.cost === "" ? null : Number(values.cost);
+    const next = hours == null || !Number.isFinite(hours) ? null : { hours: Math.max(0, hours), cost: Number.isFinite(cost) ? Math.max(0, cost) : null };
+    if (JSON.stringify(next) === JSON.stringify(item.crash ?? null)) return;
+    onUpdate(item.id, { crash: next });
+  };
+  const input = "px-2 py-1 rounded-md bg-surface-2 border border-edge text-right text-sm text-fg tabular-nums outline-none focus:border-focus";
+  const keys = (e) => e.key === "Enter" && e.currentTarget.blur();
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <span className="text-sm font-semibold text-fg">Rush</span>
+      <label className="flex items-center gap-1.5 text-xs text-fg-muted">
+        Fastest
+        <input
+          type="number"
+          inputMode="decimal"
+          min="0"
+          max={LIMITS.estimateHours}
+          step="0.5"
+          value={values.hours}
+          onChange={(e) => setValues((prev) => ({ ...prev, hours: e.target.value }))}
+          onBlur={commit}
+          onKeyDown={keys}
+          placeholder="–"
+          className={`w-16 ${input}`}
+        />
+        h
+      </label>
+      <label className="flex items-center gap-1.5 text-xs text-fg-muted">
+        Extra cost
+        <input
+          type="number"
+          inputMode="decimal"
+          min="0"
+          step="10"
+          value={values.cost}
+          onChange={(e) => setValues((prev) => ({ ...prev, cost: e.target.value }))}
+          onBlur={commit}
+          onKeyDown={keys}
+          placeholder="–"
+          className={`w-20 ${input}`}
+        />
+      </label>
+      <HelpTip>
+        If this had to go faster (hand it to an agent, pay for help, cut scope): the fewest hours it could take, and what that would cost
+        extra. When a done-by date is at risk, the Plan rushes the items where an hour saved costs least. Left empty, the best case counts
+        as the fastest, at an unknown cost.
+      </HelpTip>
+    </div>
+  );
+}
+
 export default function WorkItemDialog({
   item,
   items,
@@ -322,6 +388,7 @@ export default function WorkItemDialog({
           />
         </Field>
         <EstimateRow item={item} onUpdate={onUpdate} />
+        {expectedHours(item.estimate) ? <RushRow item={item} onUpdate={onUpdate} /> : null}
         <Field label="Notes and decisions">
           <textarea
             className={`${inputClass} min-h-[6rem] resize-y`}

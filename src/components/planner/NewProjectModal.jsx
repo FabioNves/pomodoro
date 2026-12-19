@@ -145,7 +145,7 @@ export default function NewProjectModal({ open, onClose, onCreate }) {
   const canContinue = name.trim().length > 0 && !badRange;
 
   const titles = {
-    details: "New project",
+    details: "New area",
     choose: "How do you want to start?",
     template: "Choose a template",
     ai: "Suggest a structure with AI",
@@ -200,10 +200,10 @@ export default function NewProjectModal({ open, onClose, onCreate }) {
             {busy
               ? "Creating…"
               : counts.milestones
-                ? `Create project with ${counts.milestones} milestone${counts.milestones === 1 ? "" : "s"}${
+                ? `Create area with ${counts.milestones} project${counts.milestones === 1 ? "" : "s"}${
                     counts.tasks ? ` and ${counts.tasks} task${counts.tasks === 1 ? "" : "s"}` : ""
                   }`
-                : "Create empty project"}
+                : "Create empty area"}
           </button>
         ) : null}
       </>
@@ -238,7 +238,7 @@ export default function NewProjectModal({ open, onClose, onCreate }) {
               <input
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Project name"
+                placeholder="Area name"
                 className={inputClass}
                 maxLength={80}
                 autoFocus

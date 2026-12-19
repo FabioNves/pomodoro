@@ -166,3 +166,115 @@ test("links out: web addresses and pages of this app only", async () => {
   assert.equal(linkLabel("https://www.lexis-hub.com/admin"), "lexis-hub.com");
   assert.equal(linkLabel("/operations"), "Open");
 });
+
+test("a business finds its movez-studio org: chosen, none, or by name", async () => {
+  const { studioOrgFor, studioSummary } = await import("../src/lib/business/studio.js");
+  const orgs = [
+    { id: "o1", slug: "lexis-hub", name: "Lexis Hub", campaigns: [{ status: "active" }, { status: "planned" }], jobs: [{}], postsThisWeek: 3 },
+    { id: "o2", slug: "dmovez", name: "D-Movez", campaigns: [], jobs: [], postsThisWeek: 0 },
+  ];
+  assert.equal(studioOrgFor({ name: "Lexis hub" }, orgs).id, "o1");
+  assert.equal(studioOrgFor({ name: "DMovez" }, orgs).id, "o2");
+  assert.equal(studioOrgFor({ name: "Lexis Hub", studioOrg: "none" }, orgs), null);
+  assert.equal(studioOrgFor({ name: "PomoDRIVE", studioOrg: "o2" }, orgs).id, "o2");
+  assert.equal(studioOrgFor({ name: "PomoDRIVE" }, orgs), null);
+  assert.equal(studioSummary(orgs[0]), "1 campaign live · 1 job · 3 posts this week");
+  assert.equal(studioSummary(orgs[1]), "");
+});
+
+test("crashing rushes the cheapest hour that moves the end, never off the critical path", async () => {
+  const { crashPlan, crashRoom } = await import("../src/lib/business/engine.js");
+  const e = (h) => ({ optimistic: h, likely: h, pessimistic: h });
+  const input = {
+    businesses: [{ id: "p", name: "P", target: "2026-12-21" }],
+    items: [
+      { id: "a", business: "p", title: "A", status: "not_started", estimate: e(3) },
+      { id: "b", business: "p", title: "B", status: "not_started", estimate: e(4), crash: { hours: 2, cost: 100 } },
+      { id: "c", business: "p", title: "C", status: "not_started", estimate: e(2), crash: { hours: 1, cost: 10 } },
+      { id: "d", business: "p", title: "D", status: "not_started", estimate: e(2), crash: { hours: 1, cost: 30 } },
+    ],
+    dependencies: [{ item: "b", dependsOn: "a" }, { item: "c", dependsOn: "a" }, { item: "d", dependsOn: "b" }, { item: "d", dependsOn: "c" }],
+    hoursPerDay: 1,
+    workdays: [],
+    today: "2026-12-15",
+  };
+  assert.equal(crashRoom(input.items[0]), null);
+  assert.deepEqual(crashRoom(input.items[1]), { floor: 2, costPerHour: 50 });
+
+  // Parallel: the path A-B-D is 9 h, the target leaves 7 h. D (30/h) then B (50/h); C has slack.
+  const parallel = crashPlan({ ...input, mode: "parallel" }, "p");
+  assert.equal(parallel.reached, true);
+  assert.deepEqual(parallel.steps.map((s) => [s.id, s.from, s.to, s.cost]).sort(), [["b", 4, 3, 50], ["d", 2, 1, 30]]);
+  assert.equal(parallel.cost, 80);
+  assert.equal(parallel.before.finishDay, "2026-12-23");
+  assert.equal(parallel.after.finishDay, "2026-12-21");
+
+  // Just me: all 11 h are one person's, so C counts too.
+  const solo = crashPlan({ ...input, mode: "solo" }, "p");
+  assert.equal(solo.reached, true);
+  assert.equal(solo.cost, 140);
+  assert.equal(solo.steps.find((s) => s.id === "c").to, 1);
+
+  // Out of reach: rushes what it can and says so.
+  const far = crashPlan({ ...input, businesses: [{ id: "p", name: "P", target: "2026-12-16" }], mode: "parallel" }, "p");
+  assert.equal(far.reached, false);
+  assert.ok(far.steps.length > 0);
+});
+
+test("projects: quick or full by size, the step from the tasks, CPM per project", async () => {
+  const { ideaKindOf, projectStepOf, planSchedule, activeIdeasOf } = await import("../src/lib/business/engine.js");
+  const e = (h) => ({ optimistic: h, likely: h, pessimistic: h });
+  assert.equal(ideaKindOf([{ estimate: e(1) }, { estimate: e(2) }]), "quick");
+  assert.equal(ideaKindOf([{ estimate: e(3) }, { estimate: e(3) }]), "project");
+  assert.equal(ideaKindOf(Array.from({ length: 6 }, () => ({ estimate: e(0.5) }))), "project");
+
+  assert.equal(projectStepOf([]), "plan");
+  assert.equal(projectStepOf([{ status: "not_started", estimate: null }]), "plan");
+  assert.equal(projectStepOf([{ status: "not_started", estimate: e(2) }]), "schedule");
+  assert.equal(projectStepOf([{ status: "not_started", estimate: e(2) }], "quick"), "plan");
+  assert.equal(projectStepOf([{ status: "in_progress", estimate: e(2) }, { status: "not_started", estimate: null }]), "control");
+  assert.equal(projectStepOf([{ status: "completed", estimate: e(2) }]), "done");
+
+  // Quick jobs never count against the limit of active ideas.
+  const ideas = [{ id: "i1", status: "planned", kind: "quick" }, { id: "i2", status: "planned", kind: "project" }];
+  const open = [{ idea: "i1", status: "not_started" }, { idea: "i2", status: "not_started" }];
+  assert.deepEqual(activeIdeasOf(ideas, open).map((i) => i.id), ["i2"]);
+
+  // Two projects of one business: each has its own critical path and dates.
+  const plan = planSchedule({
+    businesses: [{ id: "lx", name: "Lexis Hub" }],
+    projects: [{ id: "club", business: "lx", name: "Lexis Club", target: "2026-12-16" }, { id: "seo", business: "lx", name: "SEO" }],
+    items: [
+      { id: "a", business: "lx", project: "club", title: "A", status: "not_started", estimate: e(4) },
+      { id: "b", business: "lx", project: "seo", title: "B", status: "not_started", estimate: e(8) },
+      { id: "c", business: "lx", project: null, title: "Legal", status: "not_started", estimate: e(2) },
+    ],
+    mode: "parallel",
+    hoursPerDay: 4,
+    workdays: [],
+    today: "2026-12-15",
+  });
+  const club = plan.projects.find((p) => p.id === "club");
+  assert.equal(club.cpmHours, 4);
+  assert.equal(club.finishDay, "2026-12-15");
+  assert.equal(club.chance, 1);
+  // Short projects are critical on their own path, not slack next to a long one.
+  assert.equal(plan.rows.find((r) => r.id === "a").critical, true);
+  assert.equal(plan.rows.find((r) => r.id === "c").project, null);
+  assert.equal(plan.businesses[0].cpmHours, 8);
+});
+
+test("Business v2 topics: standing work by topic, project tasks left out", async () => {
+  const { topicOf, itemsByTopic } = await import("../src/lib/business/topics.js");
+  assert.equal(topicOf({ phase: "define", area: "Business identity" }), "definition");
+  assert.equal(topicOf({ phase: "define", area: "Legal & admin" }), "legal");
+  assert.equal(topicOf({ phase: "operate", area: "Tax filing" }), "legal");
+  assert.equal(topicOf({ phase: "build", area: "Team responsibilities" }), "team");
+  assert.equal(topicOf({ phase: "measure", area: "Revenue" }), "money");
+  assert.equal(topicOf({ phase: "launch", area: "Marketing" }), "customers");
+  assert.equal(topicOf({ phase: "improve", area: "Experiments" }), "growth");
+  assert.equal(topicOf({ phase: "build", area: "Processes" }), "running");
+  const groups = itemsByTopic([{ id: 1, phase: "define", area: "Goals" }, { id: 2, phase: "build", area: "Processes", project: "p1" }]);
+  assert.equal(groups.get("definition").length, 1);
+  assert.equal(groups.get("running").length, 0);
+});

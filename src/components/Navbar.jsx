@@ -10,6 +10,7 @@ import { IconLock } from "@/components/access/Gate";
 import TimerBadge from "@/components/timer/TimerBadge";
 import UserMenu from "@/components/nav/UserMenu";
 import BrandLogo from "@/components/brand/BrandLogo";
+import { useWheelScrollX } from "@/hooks/useWheelScrollX";
 
 /* ── Nav icon components ───────────────────────────────── */
 
@@ -154,6 +155,7 @@ const NAV_ITEMS = [
 ];
 
 const Navbar = ({ user, onLogout }) => {
+  const navScrollRef = useWheelScrollX();
   const [showLoginModal, setShowLoginModal] = useState(false);
   const pathname = usePathname();
   const access = useAccess();
@@ -194,10 +196,10 @@ const Navbar = ({ user, onLogout }) => {
           animate={{ y: 0, opacity: 1, scale: 1 }}
           transition={{ duration: 0.5, ease: [0.25, 0.1, 0.25, 1] }}
         >
-          <div className="px-4 py-1.5 flex items-center justify-between">
+          <div className="px-4 py-1.5 flex items-center justify-between gap-3">
             {/* Logo Section - Left */}
             <motion.div
-              className="flex items-center"
+              className="flex items-center shrink-0"
               whileHover={{ scale: 1.05 }}
               whileTap={{ scale: 0.98 }}
               transition={{ type: "spring", stiffness: 400, damping: 17 }}
@@ -209,8 +211,12 @@ const Navbar = ({ user, onLogout }) => {
               </Link>
             </motion.div>
 
-            {/* Navigation Items - Center */}
-            <div className="hidden md:flex items-center gap-1 bg-surface-2/80 px-1.5 py-1 rounded-lg border border-edge backdrop-blur-sm">
+            {/* Navigation Items - Center. When the tabs do not fit they
+                scroll sideways (a mouse wheel scrolls them too). */}
+            <div
+              ref={navScrollRef}
+              className="hidden md:flex min-w-0 items-center gap-1 overflow-x-auto overscroll-x-contain [scrollbar-width:none] [&::-webkit-scrollbar]:hidden bg-surface-2/80 px-1.5 py-1 rounded-lg border border-edge backdrop-blur-sm"
+            >
               {items.map((item) => (
                 <NavLink
                   key={item.href}
@@ -223,7 +229,7 @@ const Navbar = ({ user, onLogout }) => {
             </div>
 
             {/* Account, pricing and the running session */}
-            <div className="flex items-center gap-2 sm:gap-3">
+            <div className="flex shrink-0 items-center gap-2 sm:gap-3">
               {/* Signed in, plans and pricing live in the profile menu only;
                   a signed-out visitor has no menu, so gets the button. */}
               {!user ? (
@@ -360,6 +366,7 @@ const NavLink = ({ href, label, Icon, locked = false }) => {
       aria-label={label}
       aria-current={isActive ? "page" : undefined}
       title={locked ? `${label}: available on Premium` : label}
+      className="shrink-0"
     >
       <motion.span
         className={`relative flex items-center gap-1.5 px-2.5 xl:px-3 py-1.5 text-sm whitespace-nowrap transition-colors duration-200 cursor-pointer group rounded-md ${

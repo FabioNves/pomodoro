@@ -44,13 +44,13 @@ async function planAllows(user, feature) {
 /**
  * @returns {Promise<{ ok: true, userId: string } | { ok: false, response: Response }>}
  */
-export async function requireStudioHub(req, { feature = "notebook" } = {}) {
+export async function requireStudioHub(req, { feature = "notebook", scope } = {}) {
   await connectToDB();
   const result = await authorizeStudio(req.headers.get("authorization"), {
     verify: verifyHubServiceToken,
     candidates: studioCandidates,
     planAllows: (user) => planAllows(user, feature),
-  });
+  }, scope);
   if (!result.ok) return { ok: false, response: Response.json({ error: result.error, code: result.code }, { status: result.status }) };
 
   const userId = String(result.user._id);

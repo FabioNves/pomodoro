@@ -1,7 +1,8 @@
 "use client";
 
-// Note lists: the contents of a folder (Folders view), every note (All
-// notes, filterable by subject), a saved view, or search results. Cards in
+// Note lists: All notes (the top level: the folders, then every note,
+// filterable by subject), the contents of one folder, a saved view, or search
+// results. Cards in
 // a grid or compact rows, sorted the way the user asked.
 
 import React, { useEffect, useMemo, useState } from "react";
@@ -16,30 +17,41 @@ import {
   sortDocs,
 } from "@/lib/notebook/tree";
 import MoveDialog from "@/components/notebook/MoveDialog";
+import { DRAG_TYPE } from "@/components/notebook/FolderTree";
 import {
   ActionButton,
   EmptyState,
+  FolderColorDialog,
+  FolderIcon,
   IconChevronRight,
   IconEdit,
-  IconFolder,
   IconFolderPlus,
   IconGrid,
   IconList,
   IconMove,
   IconNote,
   IconNotePlus,
+  IconPalette,
   IconPin,
   IconSearch,
+  IconSparkle,
   IconTabs,
   IconTrash,
   IconViews,
   InlineInput,
   PopoverMenu,
   SubjectChip,
+  SubjectDot,
   relativeTime,
 } from "@/components/notebook/notebookUi";
 
 const menuClass = "opacity-0 group-hover:opacity-100 aria-expanded:opacity-100 focus-visible:opacity-100";
+
+/** A note card can be dropped on a folder (moves it) or a subject (tags it). */
+function dragNote(e, doc) {
+  e.dataTransfer.setData(DRAG_TYPE, JSON.stringify({ kind: "doc", id: doc.id }));
+  e.dataTransfer.effectAllowed = "move";
+}
 
 /** Small per-browser preference (layout, sort) for the built-in views. */
 function usePref(key, initial) {
@@ -79,7 +91,7 @@ function NoteMeta({ doc, ctx }) {
     <div className="flex items-center gap-x-2 min-w-0 overflow-hidden whitespace-nowrap text-[11px] text-fg-subtle">
       {path ? (
         <span className="inline-flex items-center gap-1 min-w-0 max-w-[10rem]">
-          <IconFolder className="w-3 h-3 shrink-0" />
+          <FolderIcon folder={ctx.folderIndex.byId.get(doc.folder)} className="w-3 h-3" />
           <span className="truncate">{path}</span>
         </span>
       ) : null}
@@ -130,6 +142,8 @@ function NoteCard({ doc, ctx }) {
     <div
       role="button"
       tabIndex={0}
+      draggable={!renaming}
+      onDragStart={(e) => dragNote(e, doc)}
       onClick={open}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -163,6 +177,8 @@ function NoteRow({ doc, ctx }) {
     <div
       role="button"
       tabIndex={0}
+      draggable={!renaming}
+      onDragStart={(e) => dragNote(e, doc)}
       onClick={open}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -204,7 +220,7 @@ function FolderCard({ folder, ctx }) {
       }}
       className="group flex items-center gap-2 rounded-lg border border-edge bg-surface hover:border-edge-strong hover:shadow-md transition-all px-2.5 py-2 cursor-pointer"
     >
-      <IconFolder className="w-4 h-4 text-accent shrink-0" />
+      <FolderIcon folder={folder} />
       {renaming ? (
         <InlineInput
           value={folder.name}
@@ -222,12 +238,15 @@ function FolderCard({ folder, ctx }) {
           <span className="shrink-0 text-[11px] tabular-nums text-fg-subtle">{count + sub || ""}</span>
         </p>
       )}
+      {/* An area's folder is named after the area and goes with it: colour only. */}
       <PopoverMenu
         label={`Options for ${folder.name}`}
         className={menuClass}
         items={[
-          { label: "Rename", Icon: IconEdit, onClick: () => ctx.setRenamingFolder(folder.id) },
-          { label: "Delete folder", Icon: IconTrash, danger: true, onClick: () => ctx.onDeleteFolder(folder) },
+          folder.area ? null : { label: "Rename", Icon: IconEdit, onClick: () => ctx.setRenamingFolder(folder.id) },
+          { label: "Colour…", Icon: IconPalette, onClick: () => ctx.setColoring(folder) },
+          folder.area ? null : { divider: true },
+          folder.area ? null : { label: "Delete folder", Icon: IconTrash, danger: true, onClick: () => ctx.onDeleteFolder(folder) },
         ]}
       />
     </div>
@@ -265,15 +284,18 @@ export default function NotesView({
   onDeleteDoc,
   onTogglePin,
   onRenameFolder,
+  onColorFolder,
   onDeleteFolder,
   onEditView,
   onNewView = null,
+  onPlanSubject = null,
 }) {
   const [layoutPref, setLayoutPref] = usePref("notebook:layout", "grid");
   const [sortPref, setSortPref] = usePref("notebook:sort", "updated");
   const [renaming, setRenaming] = useState(null);
   const [renamingFolder, setRenamingFolder] = useState(null);
   const [moving, setMoving] = useState(null);
+  const [coloring, setColoring] = useState(null);
   const [results, setResults] = useState(null);
 
   const query = search.trim();
@@ -302,6 +324,8 @@ export default function NotesView({
     };
   }, [query]);
 
+  // The top level of Notes: no folder open, no saved view.
+  const atRoot = (mode === "folders" || mode === "notes") && !folderId;
   const colorOf = useMemo(() => new Map(settings.subjects.map((s) => [s.name, s.color])), [settings.subjects]);
   const currentFolder = folderId ? folderIndex.byId.get(folderId) || null : null;
   const viewSubtree = useMemo(
@@ -326,14 +350,15 @@ export default function NotesView({
         showFolder: true,
       };
     }
-    if (mode === "notes") {
+    if (atRoot) {
       const filtered = subjectFilter ? docs.filter((d) => d.subjects.includes(subjectFilter)) : docs;
+      const children = subjectFilter ? [] : folderChildren(folderIndex, null);
       return {
         title: subjectFilter || "All notes",
         subtitle: subjectFilter ? `${count(filtered.length)} with this subject` : count(filtered.length),
         list: sortDocs(filtered, sort),
         snippets,
-        subfolders: [],
+        subfolders: children,
         showFolder: true,
       };
     }
@@ -362,19 +387,11 @@ export default function NotesView({
       subfolders: children,
       showFolder: false,
     };
-  }, [searching, query, results, docs, sort, mode, subjectFilter, view, viewSubtree, folderIndex, folderId, currentFolder]);
-
-  // The top of Folders: pinned notes, then the latest ones, one tap away.
-  const recent = useMemo(() => {
-    if (mode !== "folders" || folderId || searching) return [];
-    const pinned = docs.filter((d) => d.pinned);
-    const latest = sortDocs(docs.filter((d) => !d.pinned), "updated");
-    return [...pinned, ...latest].slice(0, 8);
-  }, [mode, folderId, searching, docs]);
+  }, [searching, query, results, docs, sort, mode, atRoot, subjectFilter, view, viewSubtree, folderIndex, folderId, currentFolder]);
 
   const newNote = () => {
     if (mode === "custom" && view) return onCreateDoc(view.folder || null, view.subjects || []);
-    if (mode === "notes") return onCreateDoc(null, subjectFilter ? [subjectFilter] : []);
+    if (atRoot) return onCreateDoc(null, subjectFilter ? [subjectFilter] : []);
     return onCreateDoc(folderId || null, []);
   };
 
@@ -394,6 +411,7 @@ export default function NotesView({
     renamingFolder,
     setRenamingFolder,
     setMoving,
+    setColoring,
     onOpenDoc,
     onOpenFolder,
     onRenameDoc,
@@ -404,18 +422,25 @@ export default function NotesView({
   };
 
   const breadcrumb = mode === "folders" && !searching ? folderPath(folderIndex, folderId) : [];
-  const HeaderIcon = searching ? IconSearch : mode === "custom" ? IconViews : mode === "notes" ? IconNote : IconFolder;
+  const HeaderIcon = searching ? IconSearch : mode === "custom" ? IconViews : IconNote;
+  const canAddFolder = (mode === "folders" || atRoot) && !searching && !subjectFilter;
 
   return (
     <>
       <div className="px-4 sm:px-5 pt-3 pb-2.5 border-b border-edge flex flex-col gap-2">
         <div className="flex items-center gap-2 min-w-0">
           <h2 className="flex-1 min-w-0 flex items-center gap-1.5 text-base font-semibold text-fg" title={subtitle}>
-            <HeaderIcon className="w-4 h-4 text-primary shrink-0" />
+            {currentFolder && !searching && mode === "folders" ? (
+              <FolderIcon folder={currentFolder} />
+            ) : atRoot && subjectFilter && !searching ? (
+              <SubjectDot color={colorOf.get(subjectFilter)} className="w-3 h-3 mx-0.5" />
+            ) : (
+              <HeaderIcon className="w-4 h-4 text-primary shrink-0" />
+            )}
             {breadcrumb.length ? (
               <nav aria-label="Folder path" className="min-w-0 flex items-center gap-1">
                 <button type="button" onClick={() => onOpenFolder(null)} className="shrink-0 text-fg-subtle font-medium hover:text-fg transition-colors">
-                  Folders
+                  All notes
                 </button>
                 {breadcrumb.length > 2 ? <><IconChevronRight className="w-3 h-3 shrink-0 text-fg-subtle" /><span className="shrink-0 text-fg-subtle">…</span></> : null}
                 {breadcrumb.slice(-2).map((f, i, shown) => (
@@ -434,7 +459,7 @@ export default function NotesView({
             ) : (
               <span className="truncate">{title}</span>
             )}
-            <span className="shrink-0 text-xs font-normal tabular-nums text-fg-subtle">{list.length + subfolders.length || ""}</span>
+            <span className="shrink-0 text-xs font-normal tabular-nums text-fg-subtle">{list.length || ""}</span>
           </h2>
           {searching ? (
             <ActionButton size="sm" onClick={onClearSearch}>
@@ -450,6 +475,8 @@ export default function NotesView({
                 ...SORTS.map((o) => ({ label: `${sort === o.value ? "✓ " : ""}Sort: ${o.label}`, onClick: () => setSortPref(o.value) })),
                 { label: `${layout === "grid" ? "✓ " : ""}Cards`, Icon: IconGrid, onClick: () => setLayoutPref("grid") },
                 { label: `${layout === "list" ? "✓ " : ""}Rows`, Icon: IconList, onClick: () => setLayoutPref("list") },
+                onNewView ? { divider: true } : null,
+                onNewView ? { label: "New view…", Icon: IconViews, onClick: onNewView } : null,
               ]}
             />
           ) : null}
@@ -459,20 +486,22 @@ export default function NotesView({
               items={[{ label: "Edit view", Icon: IconEdit, onClick: () => onEditView(view) }]}
             />
           ) : null}
-          <PopoverMenu
-            label="New"
-            align="end"
-            trigger={<span className="inline-flex items-center gap-1"><IconNotePlus className="w-4 h-4" />New</span>}
-            className="shrink-0 inline-flex items-center px-2.5 py-1.5 rounded-lg bg-primary text-primary-fg text-xs font-semibold hover:opacity-90 transition-opacity"
-            items={[
-              { label: "New note", Icon: IconNotePlus, onClick: newNote },
-              mode === "folders" && !searching ? { label: "New folder", Icon: IconFolderPlus, onClick: newFolder } : null,
-              onNewView ? { label: "New view", Icon: IconViews, onClick: onNewView } : null,
-            ]}
-          />
+          {canAddFolder ? (
+            <ActionButton size="sm" Icon={IconFolderPlus} onClick={newFolder} className="shrink-0" title="New folder">
+              Folder
+            </ActionButton>
+          ) : null}
+          {onPlanSubject && atRoot && subjectFilter && !searching ? (
+            <ActionButton size="sm" Icon={IconSparkle} onClick={() => onPlanSubject(subjectFilter)} className="shrink-0" title="Plan this subject with AI">
+              Plan
+            </ActionButton>
+          ) : null}
+          <ActionButton size="sm" tone="primary" Icon={IconNotePlus} onClick={newNote} className="shrink-0" title="New note">
+            Note
+          </ActionButton>
         </div>
 
-        {mode === "notes" && !searching && settings.subjects.length ? (
+        {atRoot && !searching && settings.subjects.length ? (
           <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] -mx-0.5 px-0.5">
             <button
               type="button"
@@ -501,27 +530,9 @@ export default function NotesView({
           <div className="flex items-center justify-between gap-3 p-3 rounded-xl border border-warning/40 bg-warning-soft text-warning text-sm">
             <span>This folder no longer exists.</span>
             <ActionButton size="sm" onClick={() => onOpenFolder(null)}>
-              Back to Folders
+              Back to All notes
             </ActionButton>
           </div>
-        ) : null}
-
-        {recent.length ? (
-          <section aria-label="Pinned and recent notes">
-            <div className="flex gap-2 overflow-x-auto [scrollbar-width:none] -mx-1 px-1">
-              {recent.map((doc) => (
-                <button
-                  key={doc.id}
-                  type="button"
-                  onClick={() => onOpenDoc(doc.id)}
-                  className="shrink-0 inline-flex items-center gap-1.5 max-w-[11rem] px-2.5 py-1 rounded-full border border-edge bg-surface text-xs text-fg hover:border-edge-strong transition-colors"
-                >
-                  {doc.pinned ? <IconPin className="w-3.5 h-3.5 text-accent shrink-0" /> : <IconNote className="w-3.5 h-3.5 text-fg-subtle shrink-0" />}
-                  <span className="truncate">{doc.title || "Untitled"}</span>
-                </button>
-              ))}
-            </div>
-          </section>
         ) : null}
 
         {subfolders.length ? (
@@ -558,7 +569,9 @@ export default function NotesView({
                 ? results === null && query.length >= 2
                   ? "Searching…"
                   : "No notes match"
-                : mode === "folders" && !subfolders.length
+                : atRoot && subjectFilter
+                  ? `No notes with ${subjectFilter} yet`
+                  : mode === "folders" && !subfolders.length
                   ? currentFolder
                     ? "This folder is empty"
                     : "Your notebook is empty"
@@ -567,7 +580,9 @@ export default function NotesView({
             hint={
               searching
                 ? "Try another word. Titles, subjects and note contents are searched."
-                : mode === "custom"
+                : atRoot && subjectFilter
+                  ? "New notes made here get this subject. You can also drag a note onto it in the column."
+                  : mode === "custom"
                   ? "Notes matching this view's folder and subjects show up here."
                   : "Create a note to start writing. Each note can have tabs and subtabs."
             }
@@ -593,6 +608,7 @@ export default function NotesView({
         }}
         onClose={() => setMoving(null)}
       />
+      <FolderColorDialog folder={coloring} onPick={(f, color) => onColorFolder?.(f.id, color)} onClose={() => setColoring(null)} />
     </>
   );
 }

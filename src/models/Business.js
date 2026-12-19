@@ -32,6 +32,12 @@ const businessSchema = new mongoose.Schema(
     // The day it should be done by ("YYYY-MM-DD"): the Plan shows the chance
     // of making it (PERT).
     target: { type: String, default: null },
+    // The Planner project (Project id) that is this business's area: its
+    // projects are that area's milestones, its tasks the area's tasks.
+    area: { type: String, default: null, index: true },
+    // Its movez-studio org (id), for the Plan's read-only status; null =
+    // the org with the same name, "none" = no org.
+    studioOrg: { type: String, default: null, maxlength: 40 },
     // Where the work on it happens (a movez-studio org, the Lexis admin…).
     link: {
       type: new mongoose.Schema(

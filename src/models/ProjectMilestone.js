@@ -31,6 +31,12 @@ const projectMilestoneSchema = new mongoose.Schema({
   startDate: { type: Date, default: null },
   endDate: { type: Date, default: null },
   completedAt: { type: Date, default: null },
+  // Operations: a milestone is a project of its area. What done looks like,
+  // its size ("project": plan → schedule → control; "quick": a checklist)
+  // and the Inbox idea it was planned from.
+  goal: { type: String, default: "", maxlength: 1000 },
+  kind: { type: String, enum: ["project", "quick"], default: "project" },
+  idea: { type: String, default: null },
   user: { type: String },
   sessionId: { type: String },
   isTemporary: { type: Boolean, default: false },

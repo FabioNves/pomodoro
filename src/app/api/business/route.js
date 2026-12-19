@@ -13,6 +13,7 @@ import {
   descriptionText,
   dayInput,
   linkInput,
+  assertArea,
   run,
   apiError,
   assertBusiness,
@@ -88,7 +89,9 @@ export async function POST(req) {
   });
 }
 
-// PATCH /api/business  { id, name?, description?, currency?, target?, link? }
+// PATCH /api/business  { id, name?, description?, currency?, target?, link?, studioOrg?, area? }
+// `area`: the Planner project that is this business's area (null unlinks);
+// an area belongs to one business at most.
 // The type is not editable: it only decided what the business started with.
 export async function PATCH(req) {
   const auth = await requireUser(req, SIGN_IN);
@@ -102,13 +105,15 @@ export async function PATCH(req) {
       currency: businessCurrency.optional(),
       target: dayInput.optional(),
       link: linkInput.optional(),
+      studioOrg: z.string().regex(/^[a-zA-Z0-9_-]{1,40}$/).nullable().optional(),
+      area: objectId.nullable().optional(),
     }),
   );
   if (!body.ok) return body.response;
 
   return run("PATCH business", async () => {
     await connectToDB();
-    const { id, name, description, currency, target, link } = body.data;
+    const { id, name, description, currency, target, link, studioOrg, area } = body.data;
     const business = await assertBusiness(auth.userId, id);
     const renamed = name !== undefined && name !== business.name;
     if (name !== undefined) business.name = name;
@@ -116,6 +121,15 @@ export async function PATCH(req) {
     if (currency !== undefined) business.currency = currency;
     if (target !== undefined) business.target = target;
     if (link !== undefined) business.link = link;
+    if (studioOrg !== undefined) business.studioOrg = studioOrg;
+    if (area !== undefined) {
+      if (area) {
+        await assertArea(auth.userId, area);
+        const taken = await Business.findOne({ user: auth.userId, area, _id: { $ne: business._id } }).select("name");
+        if (taken) throw apiError(409, `That area is already ${taken.name}'s.`);
+      }
+      business.area = area;
+    }
     await business.save();
     const activity = renamed
       ? await logActivity(business, [{ type: "business_updated", title: `Renamed the business to ${business.name}` }])

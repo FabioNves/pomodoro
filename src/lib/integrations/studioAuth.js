@@ -8,6 +8,8 @@
 // Studio email, and only while its "Allow Movez Studio" switch is on.
 
 export const STUDIO_SCOPE = "inspiration:read";
+/** Studio creating or linking areas for its organizations. */
+export const AREAS_SCOPE = "areas:write";
 export const MAX_STUDIO_EMAILS = 3;
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -44,6 +46,7 @@ const deny = (status, code, error) => ({ ok: false, status, code, error });
 
 /**
  * @param {string|null} header  the Authorization header
+ * (third argument) scope: the token scope this route needs, "inspiration:read" by default
  * @param {{
  *   verify: (header: string|null) => Promise<object|null>,           // the verified svc payload, or null
  *   candidates: (email: string) => Promise<{ user: object, connection: object|null }[]>, // own account first
@@ -51,17 +54,17 @@ const deny = (status, code, error) => ({ ok: false, status, code, error });
  * }} deps
  * @returns {Promise<{ ok: true, user: object, connection: object, email: string } | { ok: false, status: number, code: string, error: string }>}
  */
-export async function authorizeStudio(header, deps) {
+export async function authorizeStudio(header, deps, scope = STUDIO_SCOPE) {
   const payload = await deps.verify(header);
-  const scope = Array.isArray(payload?.scope) ? payload.scope : [];
+  const scopes = Array.isArray(payload?.scope) ? payload.scope : [];
   const email = normalizeEmail(payload?.email);
-  if (!payload || !scope.includes(STUDIO_SCOPE) || !email) {
+  if (!payload || !scopes.includes(scope) || !email) {
     return deny(401, "bad_token", "Movez Studio's sign-in was not accepted.");
   }
   const found = await deps.candidates(email);
   if (!found.length) return deny(404, "no_account", "No PomoDRIVE account has this Studio email.");
   const allowed = found.find((c) => c.connection?.enabled);
   if (!allowed) return deny(403, "not_allowed", "Turn on \"Allow Movez Studio\" in PomoDRIVE → Settings → Connections.");
-  if (!(await deps.planAllows(allowed.user))) return deny(403, "plan", "This PomoDRIVE account's plan does not include saved posts.");
+  if (!(await deps.planAllows(allowed.user))) return deny(403, "plan", scope === STUDIO_SCOPE ? "This PomoDRIVE account's plan does not include saved posts." : "This PomoDRIVE account's plan does not include this.");
   return { ok: true, user: allowed.user, connection: allowed.connection, email };
 }

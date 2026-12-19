@@ -11,6 +11,10 @@ import BusinessWorkItem from "@/models/BusinessWorkItem";
 import BusinessDependency from "@/models/BusinessDependency";
 import BusinessMetric from "@/models/BusinessMetric";
 import BusinessActivity from "@/models/BusinessActivity";
+import Project from "@/models/Project";
+import ProjectMilestone from "@/models/ProjectMilestone";
+import Session from "@/models/Session";
+import Task from "@/models/Task";
 import { PHASES, PHASE_KEYS, BUSINESS_TYPE_KEYS, BUSINESS_CURRENCIES, LIMITS } from "./phases";
 import { blueprintFor } from "./blueprint";
 import { DEFAULT_METRICS } from "./metrics";
@@ -36,6 +40,12 @@ export const estimateInput = z
   .object({ optimistic: hours.optional(), likely: hours, pessimistic: hours.optional() })
   .nullable()
   .transform((value) => normaliseEstimate(value));
+
+/** How fast an item could go if rushed, and the extra cost; null removes it. */
+export const crashInput = z
+  .object({ hours: hours, cost: z.number().min(0).max(1e7).nullable().optional() })
+  .nullable()
+  .transform((value) => (value ? { hours: Math.round(value.hours * 10) / 10, cost: value.cost ?? null } : null));
 
 /** A link out to where the work happens; null removes it. */
 export const linkInput = z
@@ -95,6 +105,8 @@ export function businessDto(business) {
     description: business.description || "",
     currency: business.currency || "EUR",
     target: business.target || null,
+    studioOrg: business.studioOrg || null,
+    area: business.area || null,
     link: business.link?.href ? { label: business.link.label || "Open", href: business.link.href } : null,
     cycle: business.cycle || 1,
     loops: (business.loops || []).map((loop) => ({
@@ -136,12 +148,131 @@ export function itemDto(item) {
     loop: idOrNull(item.loop),
     link: item.link?.href ? { label: item.link.label || "Open", href: item.link.href } : null,
     estimate: normaliseEstimate(item.estimate),
+    crash: item.crash?.hours != null ? { hours: item.crash.hours, cost: item.crash.cost ?? null } : null,
     idea: idOrNull(item.idea),
+    movedTo: idOrNull(item.movedTo),
     startedAt: item.startedAt || null,
     completedAt: item.completedAt || null,
     createdAt: item.createdAt,
     updatedAt: item.updatedAt,
   };
+}
+
+const dayOf = (value) => (value ? new Date(value).toISOString().slice(0, 10) : null);
+
+/* ── areas, projects and tasks (Business page v2) ────────── */
+//
+// An area is a Planner Project (Lexis Hub, UniEuropeia, My tasks); a
+// business may be linked to one (Business.area). A project is a milestone
+// of an area (ProjectMilestone). A task is a Planner Task of the area,
+// optionally of one of its projects.
+
+/** A task's status in Business terms: completed, in progress (started), or not started. */
+export function taskStatusOf(task) {
+  if (task.completed) return "completed";
+  return task.startedAt ? "in_progress" : "not_started";
+}
+
+export function areaDto(area, business = null) {
+  return {
+    id: String(area._id),
+    name: area.name,
+    color: area.headerColor || "blue",
+    business: business ? { id: String(business._id), name: business.name } : null,
+  };
+}
+
+/** A milestone as an Operations project. `actualMinutes`: timer focus time on its tasks. */
+export function projectDto(milestone, actualMinutes = 0) {
+  return {
+    id: String(milestone._id),
+    name: milestone.name,
+    area: String(milestone.project),
+    kind: milestone.kind || "project",
+    goal: milestone.goal || "",
+    idea: milestone.idea || null,
+    status: milestone.status || "planned",
+    startDate: dayOf(milestone.startDate),
+    endDate: dayOf(milestone.endDate),
+    order: milestone.order ?? 0,
+    actualMinutes,
+  };
+}
+
+export function taskDto(task) {
+  return {
+    id: String(task._id),
+    source: "task",
+    title: task.title,
+    notes: task.notes || "",
+    area: String(task.project),
+    project: idOrNull(task.milestone),
+    topic: task.topic || null,
+    status: taskStatusOf(task),
+    estimate: normaliseEstimate(task.estimate),
+    crash: task.crash?.hours != null ? { hours: task.crash.hours, cost: task.crash.cost ?? null } : null,
+    waitsOn: (task.waitsOn || []).map(String),
+    link: task.link?.href ? { label: task.link.label || "Open", href: task.link.href } : null,
+    idea: task.idea || null,
+    order: task.order ?? 0,
+    scheduledDate: dayOf(task.scheduledDate),
+    movedFrom: idOrNull(task.movedFrom),
+  };
+}
+
+/**
+ * Everything the user has under way: business work items in progress (not
+ * moved to the Planner) and Planner tasks started and not completed.
+ * [{ id, title, kind: "item" | "task" }], at most `limit`.
+ */
+export async function underWayFor(userId, { exceptItem = null, exceptTask = null, limit = 20 } = {}) {
+  const [items, tasks] = await Promise.all([
+    BusinessWorkItem.find({ user: userId, status: "in_progress", movedTo: null, ...(exceptItem ? { _id: { $ne: exceptItem } } : {}) })
+      .select("title")
+      .limit(limit),
+    Task.find({ user: userId, completed: false, startedAt: { $ne: null }, ...(exceptTask ? { _id: { $ne: exceptTask } } : {}) })
+      .select("title")
+      .limit(limit),
+  ]);
+  return [...items.map((i) => ({ id: String(i._id), title: i.title, kind: "item" })), ...tasks.map((t) => ({ id: String(t._id), title: t.title, kind: "task" }))];
+}
+
+/** The user's Planner project with this id (an area), or a 404. */
+export async function assertArea(userId, id) {
+  const area = await Project.findOne({ _id: id, user: userId });
+  if (!area) throw apiError(404, "Area not found");
+  return area;
+}
+
+/** The user's milestone with this id (a project), or a 404. */
+export async function assertMilestone(userId, id) {
+  const milestone = await ProjectMilestone.findOne({ _id: id, user: userId });
+  if (!milestone) throw apiError(404, "Project not found");
+  return milestone;
+}
+
+/**
+ * Minutes of focus the timer logged on each project of an area. A session
+ * names its area (currentProject.title) and the tasks worked on (titles);
+ * its focus time is shared equally among them, and a task's share counts for
+ * the project the task is in. Map(milestone id → minutes).
+ */
+export async function minutesByProject(userId, area, tasks = []) {
+  const projectOfTitle = new Map();
+  for (const task of tasks) if (task.milestone) projectOfTitle.set(String(task.title).trim().toLowerCase(), String(task.milestone));
+  const out = new Map();
+  if (!projectOfTitle.size) return out;
+  const sessions = await Session.find({ user: userId, "currentProject.title": area.name }).select("focusTime tasks.task").lean();
+  for (const session of sessions) {
+    const titles = (session.tasks || []).map((t) => String(t.task || "").trim().toLowerCase()).filter(Boolean);
+    if (!titles.length) continue;
+    const share = (session.focusTime || 0) / titles.length;
+    for (const title of titles) {
+      const project = projectOfTitle.get(title);
+      if (project) out.set(project, (out.get(project) || 0) + share);
+    }
+  }
+  return out;
 }
 
 export function ideaDto(idea) {
@@ -151,6 +282,9 @@ export function ideaDto(idea) {
     notes: idea.notes || "",
     business: idOrNull(idea.business),
     status: idea.status,
+    kind: idea.kind || null,
+    area: idea.area || null,
+    project: idea.project || null,
     revisitOn: idea.revisitOn || null,
     source: idea.source || "inbox",
     tasks: (idea.tasks || []).map((task) => ({

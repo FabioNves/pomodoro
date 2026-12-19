@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { authorizeStudio, normalizeStudioEmails, shouldTouch, STUDIO_SCOPE } from "../src/lib/integrations/studioAuth.js";
+import { AREAS_SCOPE, authorizeStudio, normalizeStudioEmails, shouldTouch, STUDIO_SCOPE } from "../src/lib/integrations/studioAuth.js";
 import { afterCursorFilter, bookmarkItem, comesBefore, decodeCursor, encodeCursor, mergePage, postIdOf, postItem } from "../src/lib/integrations/studioItems.js";
 import { firstUrl, sharedLinkPost } from "../src/lib/notebook/share.js";
 
@@ -55,6 +55,19 @@ test("studio: an extra Studio email reads the account that listed it", async () 
 test("studio: a plan without saved posts is 403 plan", async () => {
   const r = await authorizeStudio("Bearer good", deps({ accounts: [account("ana@studio.com", true)], plan: false }));
   assert.deepEqual([r.ok, r.status, r.code], [false, 403, "plan"]);
+});
+
+test("studio: a route asks for its own scope (areas:write), and the other scope is refused", async () => {
+  const areas = svc({ scope: [AREAS_SCOPE] });
+  const ok = await authorizeStudio("Bearer good", deps({ payload: areas, accounts: [account("ana@studio.com", true)] }), AREAS_SCOPE);
+  assert.equal(ok.ok, true);
+  const wrong = await authorizeStudio("Bearer good", deps({ payload: areas, accounts: [account("ana@studio.com", true)] }));
+  assert.deepEqual([wrong.ok, wrong.status, wrong.code], [false, 401, "bad_token"]);
+  const read = await authorizeStudio("Bearer good", deps({ accounts: [account("ana@studio.com", true)] }), AREAS_SCOPE);
+  assert.equal(read.code, "bad_token");
+  const plan = await authorizeStudio("Bearer good", deps({ payload: areas, accounts: [account("ana@studio.com", true)], plan: false }), AREAS_SCOPE);
+  assert.equal(plan.code, "plan");
+  assert.ok(!/saved posts/.test(plan.error));
 });
 
 test("studio emails: valid, lower case, deduped, own one dropped, at most 3", () => {

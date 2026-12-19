@@ -7,13 +7,16 @@
 // critical path (both admin only, they work on Business);
 // Personal Budget the monthly money view (src/components/budget). The open
 // section is ?section= (absent means DEFAULT_SECTION); each section keeps the rest of the query for itself:
-// Business reads ?b= / ?phase= / ?item=, the budget ?view= / ?month= / ?year=.
+// Business reads ?b= / ?phase= / ?item=, Business v2 ?area= / ?project= /
+// ?task= / ?tab= (areas → projects → tasks, beside the classic page), the
+// budget ?view= / ?month= / ?year=.
 
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { jwtDecode } from "jwt-decode";
 import Navbar from "@/components/Navbar";
 import BusinessApp from "@/components/business/BusinessApp";
+import BusinessV2App from "@/components/business/BusinessV2App";
 import InboxApp from "@/components/business/InboxApp";
 import PlanApp from "@/components/business/PlanApp";
 import BudgetApp from "@/components/budget/BudgetApp";
@@ -28,6 +31,7 @@ const SECTIONS = [
     hint: "Define, build, launch, operate, measure and improve",
     feature: "business",
   },
+  { key: "business2", label: "Business v2", short: "v2", hint: "Areas, their projects and tasks", feature: "business" },
   { key: "inbox", label: "Inbox", hint: "New ideas, decided once a week", feature: "business" },
   { key: "plan", label: "Plan", hint: "All open work on one timeline, with the critical path", feature: "business" },
   { key: "budget", label: "Personal Budget", short: "Budget", hint: "Income, expenses and investments", feature: "budget" },
@@ -85,6 +89,10 @@ function OperationsInner({ user, onLogout }) {
     active?.key === "plan" ? (
       <LockedScreen feature="business" title="Plan" description="All open work on one timeline, with the critical path.">
         <PlanApp />
+      </LockedScreen>
+    ) : active?.key === "business2" ? (
+      <LockedScreen feature="business" title="Business v2" description="Areas, their projects and tasks.">
+        <BusinessV2App />
       </LockedScreen>
     ) : active?.key === "inbox" ? (
       <LockedScreen feature="business" title="Inbox" description="New ideas wait here and are decided once a week.">

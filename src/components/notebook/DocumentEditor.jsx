@@ -13,14 +13,17 @@ import DocumentTabs from "@/components/notebook/DocumentTabs";
 import TabStrip from "@/components/notebook/TabStrip";
 import RichTextEditor from "@/components/notebook/RichTextEditor";
 import MoveDialog from "@/components/notebook/MoveDialog";
+import { AiWriteDialog } from "@/components/notebook/AiNotes";
 import {
   IconBack,
   IconCheck,
+  FolderIcon,
   IconFolder,
   IconLink,
   IconMove,
   IconPin,
   IconPlus,
+  IconSparkle,
   IconTrash,
   PopoverMenu,
   Spinner,
@@ -190,8 +193,13 @@ export default function DocumentEditor({
   onOpenDoc,
   onCreateDoc,
   onOpenSidebar,
+  // AI notes ability ({ ai, web }) when the reader has the feature, else false/null.
+  aiNotes = null,
 }) {
   const [title, setTitle] = useState(doc.title);
+  const [writing, setWriting] = useState(null); // AiWriteDialog target
+  // Bumped when AI text is put into the tab, so the uncontrolled editor reloads it.
+  const [editorRev, setEditorRev] = useState(0);
   const [saveState, setSaveState] = useState("saved");
   const [moving, setMoving] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -408,7 +416,7 @@ export default function DocumentEditor({
             title="Move to another folder"
             className="inline-flex items-center gap-1 px-1.5 py-1 rounded-md text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors max-w-[14rem]"
           >
-            <IconFolder className="w-3.5 h-3.5 text-accent shrink-0" />
+            <FolderIcon folder={doc.folder ? folderIndex.byId.get(doc.folder) : null} className="w-3.5 h-3.5" />
             <span className="truncate">{folderLabel}</span>
           </button>
           <span className="text-fg-subtle">·</span>
@@ -436,6 +444,23 @@ export default function DocumentEditor({
             ) : null}
           </div>
           <div className="ml-auto flex items-center gap-2">
+            {aiNotes && activeTab ? (
+              <button
+                type="button"
+                onClick={() =>
+                  setWriting({
+                    docId: doc.id,
+                    tabId: activeTab.id,
+                    tabTitle: activeTab.title,
+                    currentText: htmlToText(latest.current.get(activeTab.id) ?? activeTab.content),
+                  })
+                }
+                className="inline-flex items-center gap-1 px-2 py-1 rounded-md text-primary font-semibold hover:bg-primary-soft transition-colors"
+              >
+                <IconSparkle className="w-3.5 h-3.5" />
+                Write with AI
+              </button>
+            ) : null}
             <span className="sm:hidden">
               <SaveStatus state={saveState} onRetry={() => flushAll()} />
             </span>
@@ -460,7 +485,7 @@ export default function DocumentEditor({
         <section className="flex-1 min-w-0 flex flex-col min-h-0">
           {activeTab ? (
             <RichTextEditor
-              key={activeTab.id}
+              key={`${activeTab.id}:${editorRev}`}
               initialHtml={latest.current.get(activeTab.id) ?? activeTab.content}
               onChange={(html) => handleChange(activeTab.id, html)}
               onSaveNow={() => flush(activeTab.id)}
@@ -507,6 +532,21 @@ export default function DocumentEditor({
         }}
         onClose={() => setMoving(false)}
       />
+      {aiNotes ? (
+        <AiWriteDialog
+          target={writing}
+          ability={aiNotes}
+          onClose={() => setWriting(null)}
+          onInsert={(html, mode) => {
+            const tab = doc.tabs.find((t) => t.id === writing?.tabId);
+            if (!tab) return;
+            const current = latest.current.get(tab.id) ?? tab.content ?? "";
+            handleChange(tab.id, mode === "add" && current ? current + html : html);
+            flush(tab.id);
+            setEditorRev((n) => n + 1);
+          }}
+        />
+      ) : null}
     </>
   );
 }

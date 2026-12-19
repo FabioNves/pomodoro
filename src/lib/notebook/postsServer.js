@@ -3,16 +3,18 @@
 // byte-range streaming behind them. Server only: imports the models and
 // signs with JWT_SECRET.
 
-import crypto from "crypto";
 import { z } from "zod";
 import NotebookPost from "@/models/NotebookPost";
 import NotebookPostFile from "@/models/NotebookPostFile";
 import NotebookPostChunk from "@/models/NotebookPostChunk";
+import NotebookDocument from "@/models/NotebookDocument";
 import { apiError, objectId } from "@/lib/notebook/server";
 import { Readable } from "stream";
 import { UPLOAD_CHUNK_SIZE, mediaKindOf } from "@/lib/notebook/posts";
 import { postFiles, postFileIds } from "@/lib/notebook/postFiles";
 import { r2Enabled, objectKey, putObject, deleteObjects, streamFor } from "@/lib/notebook/r2";
+import { mediaUrl } from "./mediaSign.js";
+import { noteImageIds } from "./noteImages.js";
 
 const MB = 1024 * 1024;
 
@@ -45,40 +47,8 @@ export async function storageUsed(userId) {
 
 /* ── signed URLs ───────────────────────────────────────── */
 
-// A URL stays identical for a day so browsers can cache the media, and keeps
-// working for another day, so a page opened just before the switch does not
-// break. Short, because the link itself is the credential.
-const SIGN_WINDOW_S = 24 * 3600;
-
-function mediaSignature(userId, fileId, exp) {
-  return crypto
-    .createHmac("sha256", process.env.JWT_SECRET || "")
-    .update(`notebook-media:${userId}:${fileId}:${exp}`)
-    .digest("base64url");
-}
-
-/**
- * Relative URL that streams a file without a session header, which `<img>`
- * and `<video>` cannot send. The owner is part of what is signed, so a link
- * that leaks cannot be replayed against anyone else's file, and the route
- * re-checks ownership after loading it.
- */
-export function mediaUrl(userId, fileId) {
-  if (!fileId) return null;
-  const id = String(fileId);
-  const user = String(userId);
-  const exp = (Math.floor(Date.now() / 1000 / SIGN_WINDOW_S) + 2) * SIGN_WINDOW_S;
-  return `/api/notebook/posts/file?id=${id}&u=${encodeURIComponent(user)}&exp=${exp}&sig=${mediaSignature(user, id, exp)}`;
-}
-
-export function verifyMediaUrl(userId, fileId, exp, sig) {
-  if (!process.env.JWT_SECRET) return false;
-  const expiry = Number(exp);
-  if (!Number.isFinite(expiry) || expiry * 1000 < Date.now()) return false;
-  const expected = Buffer.from(mediaSignature(String(userId), String(fileId), expiry));
-  const given = Buffer.from(String(sig || ""));
-  return expected.length === given.length && crypto.timingSafeEqual(expected, given);
-}
+// In ./mediaSign.js (crypto only), so note content can sign its images too.
+export { mediaUrl, verifyMediaUrl } from "./mediaSign.js";
 
 /* ── DTO ───────────────────────────────────────────────── */
 
@@ -152,11 +122,16 @@ export async function deleteFiles(ids) {
  */
 export async function sweepOrphanFiles(userId) {
   const cutoff = new Date(Date.now() - 24 * 3600 * 1000);
-  const stale = await NotebookPostFile.find({ user: userId, createdAt: { $lt: cutoff } }).select("_id complete");
+  const stale = await NotebookPostFile.find({ user: userId, createdAt: { $lt: cutoff } }).select("_id complete use");
   if (!stale.length) return;
   const referenced = new Set();
   const posts = await NotebookPost.find({ user: userId }).select("file thumb files kind width height duration");
   for (const p of posts) for (const id of postFileIds(p)) referenced.add(id);
+  // Images pasted into notes are kept while any note still shows them.
+  if (stale.some((f) => f.use === "note")) {
+    const docs = await NotebookDocument.find({ user: userId, "tabs.content": /data-nb-file/ }).select("tabs.content").lean();
+    for (const doc of docs) for (const tab of doc.tabs || []) for (const id of noteImageIds(tab.content)) referenced.add(id);
+  }
   await deleteFiles(stale.filter((f) => !referenced.has(String(f._id))).map((f) => f._id));
 }
 

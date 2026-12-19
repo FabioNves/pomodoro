@@ -23,6 +23,7 @@ import {
 } from "@/components/planner/MilestoneBits";
 import { getProjectColorMeta } from "@/lib/projectColors";
 import { Locked } from "@/components/access/Gate";
+import { StudioDetails, StudioPill, useStudioOrgs } from "@/components/planner/StudioAreaLink";
 import {
   compareMilestones,
   formatDateRange,
@@ -54,7 +55,7 @@ function MilestoneCard({ milestone, progress, onToggleComplete, onSuggestTasks, 
           <button
             type="button"
             className="text-fg-subtle hover:text-fg p-0.5 rounded"
-            aria-label="Milestone options"
+            aria-label="Project options"
             onClick={onManage}
           >
             <IconDotsVertical className="w-4 h-4" />
@@ -128,7 +129,7 @@ function TaskGroup({
       <div className="flex items-center gap-2 px-3 py-2 border-b border-edge">
         <IconFlag className={`w-3.5 h-3.5 shrink-0 ${milestone ? "text-primary" : "text-fg-subtle"}`} />
         <div className="flex-1 min-w-0 text-sm font-semibold text-fg truncate">
-          {milestone ? milestone.name : "Unassigned"}
+          {milestone ? milestone.name : "Outside a project"}
         </div>
         <span className="text-[11px] text-fg-subtle">
           {active.length} open{completed.length ? ` · ${completed.length} done` : ""}
@@ -234,7 +235,9 @@ export default function ProjectPageView({
   onSuggestTasks,
   onAddTask,
   onUpdateMilestone,
+  onUpdateProject,
 }) {
+  const studio = useStudioOrgs();
   const [addTarget, setAddTarget] = useState(null); // { milestone } | null
   const [newTitle, setNewTitle] = useState("");
   const [newDate, setNewDate] = useState("");
@@ -267,9 +270,7 @@ export default function ProjectPageView({
     return (
       <div className="h-full overflow-y-auto p-4 md:p-6">
         <div className="max-w-3xl mx-auto">
-          <h2 className="text-sm font-semibold text-fg-subtle uppercase tracking-wider mb-3">
-            Pick a project
-          </h2>
+          <h2 className="text-base font-semibold text-fg mb-3">Pick an area</h2>
           {projects.length ? (
             <div className="grid gap-2 sm:grid-cols-2">
               {projects.map((p) => {
@@ -325,6 +326,12 @@ export default function ProjectPageView({
                   Add a description…
                 </button>
               )}
+              <div className="sm:hidden mt-2 empty:hidden">
+                <StudioPill project={project} studio={studio} onUpdateProject={onUpdateProject} />
+              </div>
+            </div>
+            <div className="hidden sm:block shrink-0 self-center">
+              <StudioPill project={project} studio={studio} onUpdateProject={onUpdateProject} />
             </div>
             <button
               type="button"
@@ -342,7 +349,7 @@ export default function ProjectPageView({
             </div>
             <span>
               {sortedMilestones.length
-                ? `${doneMilestones}/${sortedMilestones.length} milestones`
+                ? `${doneMilestones}/${sortedMilestones.length} projects`
                 : `${overall.done}/${overall.total} tasks`}
             </span>
             {projectRange ? (
@@ -365,11 +372,12 @@ export default function ProjectPageView({
             )}
           </div>
         </header>
+        <StudioDetails project={project} studio={studio} />
 
         {/* Milestones */}
         <section>
           <div className="flex items-center gap-2 mb-2">
-            <h3 className="text-xs font-semibold text-fg-subtle uppercase tracking-wider">Milestones</h3>
+            <h3 className="text-sm font-semibold text-fg">Projects</h3>
             <div className="flex-1 h-px bg-edge" />
             <button
               type="button"
@@ -385,7 +393,7 @@ export default function ProjectPageView({
                 onClick={onSuggestMilestones}
               >
                 <IconSparkle className="w-3.5 h-3.5" />
-                Suggest milestones
+                Suggest projects
               </button>
             </Locked>
           </div>
@@ -410,7 +418,7 @@ export default function ProjectPageView({
             </div>
           ) : (
             <div className="rounded-xl border border-dashed border-edge px-4 py-5 text-center text-sm text-fg-subtle">
-              No milestones yet. Add them manually or let the AI suggest a structure for this project.
+              No projects yet. Add them by hand or let the AI suggest them for this area.
             </div>
           )}
         </section>
@@ -418,14 +426,14 @@ export default function ProjectPageView({
         {/* Tasks grouped by milestone */}
         <section className="space-y-3">
           <div className="flex items-center gap-2">
-            <h3 className="text-xs font-semibold text-fg-subtle uppercase tracking-wider">Tasks</h3>
+            <h3 className="text-sm font-semibold text-fg">Tasks</h3>
             <div className="flex-1 h-px bg-edge" />
             <button
               type="button"
               className="text-xs font-medium text-fg-muted hover:text-fg"
               onClick={() => onManage?.("tasks")}
             >
-              Move tasks between milestones
+              Move tasks between projects
             </button>
           </div>
           {sortedMilestones.map((m) => (
