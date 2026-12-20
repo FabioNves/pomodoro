@@ -157,14 +157,14 @@ function IdeaEditor({ idea, state, items, areas, businesses, ideasFull, busy, on
         </ul>
         {area ? (
           <Link
-            href={`/operations?section=business2&area=${area.id}${idea.project ? `&project=${idea.project}` : ""}`}
+            href={`/operations?section=areas&view=area&area=${area.id}`}
             className="inline-flex text-sm font-semibold text-primary hover:underline"
           >
             Open in {area.name}
           </Link>
-        ) : business ? (
+        ) : business?.area ? (
           <Link
-            href={`/operations?section=business&b=${business.id}`}
+            href={`/operations?section=areas&view=area&area=${business.area}`}
             className="inline-flex text-sm font-semibold text-primary hover:underline"
           >
             Open in {business.name}

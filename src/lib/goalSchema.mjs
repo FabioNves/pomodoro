@@ -17,6 +17,8 @@ export const goalFields = z.object({
   priority: z.number().int().min(1).max(3).default(2),
   order: z.number().finite().default(0),
   completed: z.boolean().default(false),
+  // A stored ObjectId comes back as an object when the route re-validates a goal.
+  area: z.preprocess((v) => (v == null || v === "" ? null : String(v)), idSchema.nullable()).default(null),
 });
 export const goalCreateSchema = goalFields.refine((g) => g.deadline >= g.periodStart, { message: "Deadline cannot precede the goal period", path: ["deadline"] });
 export const goalUpdateSchema = goalFields.partial().extend({ id: idSchema });

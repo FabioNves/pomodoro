@@ -1,7 +1,8 @@
 "use client";
 
-// The Tasks column of the planner's Calendar + Tasks split view: every
-// pending task by project, to be dragged onto the calendar beside it (or
+// The Tasks column of the planner's Calendar + Tasks split view (and of the
+// notebook): every pending task by area, and inside an area by project
+// (ProjectMilestone; tasks outside a project last), to be dragged onto the calendar beside it (or
 // sent to a day from its menu). A task placed on the calendar becomes a week
 // task in the same project, exactly as the calendar's own "Todo" picker does;
 // the task itself stays on the list until it is ticked off here.
@@ -14,6 +15,7 @@ import { getProjectColorMeta } from "@/lib/projectColors";
 import { PLANNER_DRAG_TYPE, endExternalDrag, startExternalDrag } from "@/lib/plannerDrag";
 import { dayShortName, formatDayMonth, weekDates } from "@/utils/timeUtils";
 import { useTaskDetails } from "@/components/planner/TaskDetails";
+import { compareMilestones } from "@/lib/milestones";
 
 const idOf = (v) => (v == null ? null : typeof v === "object" ? String(v._id || v) : String(v));
 
@@ -34,6 +36,14 @@ function IconChevron({ open, className = "w-3.5 h-3.5" }) {
   return (
     <svg viewBox="0 0 20 20" fill="currentColor" className={`${className} shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true">
       <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clipRule="evenodd" />
+    </svg>
+  );
+}
+
+function IconFlag({ className = "w-3 h-3" }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M5 21V4M5 4h11l-2 4 2 4H5" />
     </svg>
   );
 }
@@ -107,13 +117,14 @@ function TaskLine({ task, project, subtasks, dayItems, onToggle, onDelete }) {
  * @param {object} props
  * @param {object[]} props.projects        planner projects, in their order
  * @param {object[]} props.tasks           planner tasks
+ * @param {object[]} [props.milestones]    the areas' projects (ProjectMilestone)
  * @param {object|null} props.weekPlan     the week the calendar shows
  * @param {(project: object, title: string) => Promise<void>} props.onAddTask
  * @param {(task: object) => void} props.onToggleTask
  * @param {(dayIdx: number, data: object) => void} [props.onAddToDay]  adds a week task (calendar only)
  * @param {() => void} props.onClose
  */
-export default function TasksPanel({ projects = [], tasks = [], weekPlan, onAddTask, onToggleTask, onAddToDay, onDeleteTask, onClose }) {
+export default function TasksPanel({ projects = [], tasks = [], milestones = [], weekPlan, onAddTask, onToggleTask, onAddToDay, onDeleteTask, onClose }) {
   const [query, setQuery] = useState("");
   const [projectFilter, setProjectFilter] = useState("all");
   const [newTitle, setNewTitle] = useState("");
@@ -142,6 +153,7 @@ export default function TasksPanel({ projects = [], tasks = [], weekPlan, onAddT
         subtaskCount.set(parent, (subtaskCount.get(parent) || 0) + 1);
       }
     }
+    const split = (list) => ({ thisWeek: list.filter((t) => !t.scheduledForLater), later: list.filter((t) => t.scheduledForLater) });
     return projects
       .filter((p) => projectFilter === "all" || String(p._id) === projectFilter)
       .map((p) => {
@@ -149,16 +161,27 @@ export default function TasksPanel({ projects = [], tasks = [], weekPlan, onAddT
           .filter((t) => idOf(t.project) === String(p._id) && !t.completed && !t.parentTask)
           .filter((t) => !needle || String(t.title || "").toLowerCase().includes(needle))
           .sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+        // Inside the area: one part per project with pending tasks, in the
+        // projects' order, then the tasks outside a project.
+        const own = milestones.filter((m) => idOf(m.project) === String(p._id)).sort(compareMilestones);
+        const known = new Set(own.map((m) => String(m._id)));
+        const parts = own
+          .map((m) => ({ key: `m:${m._id}`, milestone: m, ...split(mine.filter((t) => idOf(t.milestone) === String(m._id))) }))
+          .filter((part) => part.thisWeek.length || part.later.length);
+        const outside = mine.filter((t) => !known.has(idOf(t.milestone)));
+        if (outside.length) parts.push({ key: `o:${p._id}`, milestone: null, ...split(outside) });
         return {
           project: p,
           colorClass: getProjectColorMeta(p.headerColor).swatchClass,
-          thisWeek: mine.filter((t) => !t.scheduledForLater),
-          later: mine.filter((t) => t.scheduledForLater),
+          count: mine.length,
+          parts,
+          // Only name the parts when the area has a project to tell apart.
+          named: parts.some((part) => part.milestone),
           subtaskCount,
         };
       })
-      .filter((g) => g.thisWeek.length || g.later.length || (!needle && projectFilter !== "all"));
-  }, [projects, tasks, query, projectFilter]);
+      .filter((g) => g.count || (!needle && projectFilter !== "all"));
+  }, [projects, tasks, milestones, query, projectFilter]);
 
   const pendingTotal = useMemo(() => tasks.filter((t) => !t.completed && !t.parentTask).length, [tasks]);
 
@@ -226,10 +249,10 @@ export default function TasksPanel({ projects = [], tasks = [], weekPlan, onAddT
           <Dropdown
             value={projectFilter}
             onChange={setProjectFilter}
-            options={[{ value: "all", label: "All projects" }, ...projectOptions]}
+            options={[{ value: "all", label: "All areas" }, ...projectOptions]}
             compact
             align="end"
-            menuLabel="Filter by project"
+            menuLabel="Filter by area"
           />
         </div>
         {projects.length ? (
@@ -248,7 +271,7 @@ export default function TasksPanel({ projects = [], tasks = [], weekPlan, onAddT
               options={projectOptions}
               compact
               align="end"
-              menuLabel="Project for the new task"
+              menuLabel="Area for the new task"
             />
           </form>
         ) : null}
@@ -270,12 +293,12 @@ export default function TasksPanel({ projects = [], tasks = [], weekPlan, onAddT
                   type="button"
                   aria-expanded={open}
                   onClick={() => setCollapsed((c) => ({ ...c, [key]: !c[key] }))}
-                  className="w-full flex items-center gap-2 px-1.5 py-1 rounded-lg text-left text-[11px] font-semibold uppercase tracking-[0.1em] text-fg-subtle hover:text-fg-muted hover:bg-surface-hover transition-colors"
+                  className="w-full flex items-center gap-2 px-1.5 py-1 rounded-lg text-left text-xs font-semibold text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors"
                 >
                   <IconChevron open={open} />
                   <span className={`w-2 h-2 rounded-full shrink-0 ${g.colorClass}`} aria-hidden="true" />
                   <span className="flex-1 min-w-0 truncate">{g.project.name}</span>
-                  <span className="tabular-nums">{g.thisWeek.length + g.later.length}</span>
+                  <span className="tabular-nums font-normal text-fg-subtle">{g.count}</span>
                 </button>
                 <AnimatePresence initial={false}>
                   {open ? (
@@ -286,46 +309,61 @@ export default function TasksPanel({ projects = [], tasks = [], weekPlan, onAddT
                       transition={{ duration: 0.16, ease: "easeOut" }}
                       className="overflow-hidden"
                     >
-                      {g.thisWeek.map((t) => (
-                        <TaskLine
-                          key={t._id}
-                          task={t}
-                          project={g.project}
-                          subtasks={g.subtaskCount.get(String(t._id)) || 0}
-                          dayItems={dayItems}
-                          onToggle={onToggleTask}
-                          onDelete={onDeleteTask}
-                        />
-                      ))}
-                      {!g.thisWeek.length && !g.later.length ? (
+                      {!g.parts.length ? (
                         <p className="px-2 py-1.5 text-xs text-fg-subtle">Nothing pending here.</p>
                       ) : null}
-                      {g.later.length ? (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => setShowLater((s) => ({ ...s, [key]: !s[key] }))}
-                            className="ml-6 mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] text-fg-subtle hover:text-fg-muted hover:bg-surface-hover"
-                            aria-expanded={!!showLater[key]}
-                          >
-                            <IconChevron open={!!showLater[key]} className="w-3 h-3" />
-                            Later · {g.later.length}
-                          </button>
-                          {showLater[key]
-                            ? g.later.map((t) => (
-                                <TaskLine
-                                  key={t._id}
-                                  task={t}
-                                  project={g.project}
-                                  subtasks={g.subtaskCount.get(String(t._id)) || 0}
-                                  dayItems={dayItems}
-                                  onToggle={onToggleTask}
-                          onDelete={onDeleteTask}
-                                />
-                              ))
-                            : null}
-                        </>
-                      ) : null}
+                      {g.parts.map((part) => {
+                        const partOpen = !collapsed[part.key];
+                        const line = (t) => (
+                          <TaskLine
+                            key={t._id}
+                            task={t}
+                            project={g.project}
+                            subtasks={g.subtaskCount.get(String(t._id)) || 0}
+                            dayItems={dayItems}
+                            onToggle={onToggleTask}
+                            onDelete={onDeleteTask}
+                          />
+                        );
+                        return (
+                          <div key={part.key} className={g.named ? "ml-3 mt-0.5" : ""}>
+                            {g.named ? (
+                              <button
+                                type="button"
+                                aria-expanded={partOpen}
+                                onClick={() => setCollapsed((c) => ({ ...c, [part.key]: !c[part.key] }))}
+                                className="w-full flex items-center gap-1.5 px-1.5 py-0.5 rounded-md text-left text-xs text-fg-muted hover:text-fg hover:bg-surface-hover"
+                              >
+                                <IconFlag className={`w-3 h-3 shrink-0 ${part.milestone ? "text-primary" : "text-fg-subtle"}`} />
+                                <span className={`flex-1 min-w-0 truncate ${part.milestone ? "font-medium" : ""}`}>
+                                  {part.milestone ? part.milestone.name : "Outside a project"}
+                                </span>
+                                <span className="tabular-nums text-fg-subtle">{part.thisWeek.length + part.later.length}</span>
+                                <IconChevron open={partOpen} className="w-3 h-3 text-fg-subtle" />
+                              </button>
+                            ) : null}
+                            {partOpen || !g.named ? (
+                              <>
+                                {part.thisWeek.map(line)}
+                                {part.later.length ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => setShowLater((s) => ({ ...s, [part.key]: !s[part.key] }))}
+                                      className="ml-6 mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] text-fg-subtle hover:text-fg-muted hover:bg-surface-hover"
+                                      aria-expanded={!!showLater[part.key]}
+                                    >
+                                      <IconChevron open={!!showLater[part.key]} className="w-3 h-3" />
+                                      Later · {part.later.length}
+                                    </button>
+                                    {showLater[part.key] ? part.later.map(line) : null}
+                                  </>
+                                ) : null}
+                              </>
+                            ) : null}
+                          </div>
+                        );
+                      })}
                     </motion.div>
                   ) : null}
                 </AnimatePresence>
@@ -334,7 +372,7 @@ export default function TasksPanel({ projects = [], tasks = [], weekPlan, onAddT
           })
         ) : (
           <p className="px-3 py-6 text-center text-xs text-fg-subtle">
-            {query ? `No pending task matches “${query}”.` : projects.length ? "No pending tasks. Add one above." : "Create a project in Tasks first."}
+            {query ? `No pending task matches “${query}”.` : projects.length ? "No pending tasks. Add one above." : "Create an area in Tasks first."}
           </p>
         )}
       </div>

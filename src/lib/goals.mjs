@@ -65,3 +65,18 @@ export const GOAL_HELP = [
   ["Action", "What will I consistently do to achieve it?"],
 ];
 export const CYCLE = [["Reflect", "Evaluate previous progress"], ["Capture", "Collect tasks and commitments"], ["Prioritize", "Decide what matters most"], ["Schedule", "Allocate your time"], ["Execute", "Follow the plan"], ["Review", "Adjust based on reality"]];
+
+// Goals ↔ areas and projects. A goal may be an area's objective (`area`) or
+// personal (no area). Projects serve goals (`ProjectMilestone.servesGoal`),
+// never the other way round, so a goal's progress is derived from the
+// projects that serve it and is never stored. With no project serving it, a
+// goal is ticked by hand as before (`manual: true`).
+const sameId = (a, b) => a != null && b != null && String(a?._id ?? a) === String(b?._id ?? b);
+export const goalsOfArea = (goals, areaId) => (goals || []).filter((g) => sameId(g.area, areaId));
+export const projectsServing = (goal, projects) => (projects || []).filter((p) => sameId(p.servesGoal, goal?._id));
+export function goalProgress(goal, projects) {
+  const serving = projectsServing(goal, projects);
+  if (!serving.length) return { manual: true, total: 0, done: 0, percent: goal?.completed ? 100 : 0 };
+  const done = serving.filter((p) => p.status === "completed").length;
+  return { manual: false, total: serving.length, done, percent: Math.round((done / serving.length) * 100) };
+}

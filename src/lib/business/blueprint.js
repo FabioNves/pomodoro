@@ -186,7 +186,7 @@ export const BLUEPRINT = [
     title: "Organise the work into projects",
     description: "Client and internal work, each with its milestones and an owner.",
     dependsOn: ["build.processes"],
-    link: { label: "Open the Planner", href: "/planner?tab=tasks" },
+    link: { label: "Open your areas", href: "/operations?section=areas" },
   },
   {
     key: "operate.tasks",

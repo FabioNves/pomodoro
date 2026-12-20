@@ -76,12 +76,21 @@ README.md has the commands.
   `GET /api/notebook`, which only returns their `counts`), so a big
   collection never slows the notes down.
 
+- Layout: the title row holds the sections, Notes · Saved · Quotes
+  (`SectionTabs`). Only Notes has the column: All notes | Brain with the
+  search icon and saved views on top (`NotesModeBar`), then foldable
+  sections (`FoldSection` in `notebookUi.jsx`, folds kept per device):
+  Areas (each Planner area's folder, open), Subjects (folded by default),
+  Folders, No folder. All
+  notes itself shows the same sections (a group per subject with notes, a
+  note with two subjects in both); one subject, one folder, a saved view and
+  search results stay plain lists.
 - **Subjects** are topics, folders are places: a note has one folder and
-  any number of subjects. The column lists the subjects under the folders
+  any number of subjects. The column lists the subjects after the areas
   (`SubjectList`): opening one is All notes filtered by it (`?subject=`),
-  "+" makes one and opens it, and a note (tree row or card, the shared
-  `DRAG_TYPE` from `FolderTree`) dropped on a subject gets it without
-  moving. Do not make a folder per subject.
+  its chevron shows its notes in place, "+" makes one and opens it, and a
+  note (tree row or card, the shared `DRAG_TYPE` from `FolderTree`) dropped
+  on a subject gets it without moving. Do not make a folder per subject.
 - **AI notes** (feature `ai_notes`, in no plan yet, so admin only): "Plan
   with AI" on a subject (`AiOutlineDialog`, `POST /api/notebook/ai/outline`)
   suggests its fields and sub-fields; the user edits them, then
@@ -377,9 +386,17 @@ README.md has the commands.
 
 ## Business
 
+- The classic Business page (six phases) and Business v2 are **retired**
+  (2026-12-20): their screens were removed, Operations → Areas replaced
+  them, and `?section=business|business2` and `/business` redirect there.
+  The models, routes and data below stay, because the Plan, the Inbox and
+  the area page's planning windows still use them; old checklist items
+  that were not moved still count in the Plan, and the area ⋯ modal offers
+  "Move them into this area" (`/api/business/move`). What follows about
+  the phase screens is history: there is no UI for phases, metrics or loops.
 - Admin only for now: the `business` feature is in no plan (see "Roles,
-  plans and feature gating"). Everyone else gets no tab, the 404 page and
-  404s from `/api/business/*`; the page shows the admin an "Admin only" chip.
+  plans and feature gating"). Everyone else gets no Inbox or Plan section,
+  no planning windows on the area page and 404s from `/api/business/*`.
 - A `Business` owns six `BusinessPhase` documents (define, build, launch,
   operate, measure, improve), the `BusinessWorkItem` documents under them,
   `BusinessDependency` edges between work items ("`item` cannot start before
@@ -410,24 +427,24 @@ README.md has the commands.
   chain of one work item per phase (`BusinessWorkItem.loop`), created by
   `POST /api/business/loops`. 100 % shows the prompt for the next loop, never
   a "finished" screen.
-- Business is a section of **Operations** (`src/app/operations/page.js`,
-  `SECTIONS`, the open one in `?section=`), beside Personal Budget, with a
-  sidebar like the planner's (a tab strip on phones). `/business` only
-  redirects there, keeping its query. The navbar tab is "Operations" and is
-  gated by `budget` (everyone); Business stays an admin-only section in it.
-- The page keeps its place in the query string: `?b=` the business (absent
-  means the first one), `?phase=` the open workspace, `?item=` the open work
-  item, which also opens its phase behind it. `setParams()` in `BusinessApp`
-  builds on the last query it asked for, because the router applies a change
-  a moment later and two changes in a row would otherwise undo each other.
-- UI lives in `src/components/business`: `BusinessApp` (data, URL, optimistic
-  updates with rollback), `BusinessOverview`, `PhaseMap` (one set of cards;
-  only the connectors change shape between desktop and phone),
-  `PhaseWorkspace` (an area per card), `WorkItemDialog`, `MetricsPanel`,
-  `CyclePanel`. A phase workspace gets its extra blocks from the phase's
-  `panels` in `phases.js`. `area.module` and `BusinessMetric.source` are
-  where a future module (CRM, finance, inventory…) attaches; `link` on a
-  work item points at a screen that already does the work.
+- **Areas** is the first and default section of Operations
+  (`src/components/areas/AreasApp.jsx`, feature `planner`): it owns the
+  areas, projects, tasks and goals data and handlers, and shows
+  `AreasOverview` or `ProjectPageView` (`?view=overview|area&area=<id>`).
+  It was the planner's Areas tab; old `/planner?tab=tasks` links redirect
+  (`areasUrlFor()` in the planner page).
+- **Operations** (`src/app/operations/page.js`, `SECTIONS`, the open one in
+  `?section=`): Areas, Inbox, Plan, Personal Budget, with a sidebar like the
+  planner's (a tab strip on phones, scrolling sideways). The navbar tab is
+  "Operations" and is gated by `budget` (everyone); Inbox and Plan are
+  admin only.
+- Planning on the area page (from Business v2): a project card's "Plan ·
+  Schedule · Control" opens `ProjectStepsDialog` and a task window's "time
+  & order" opens `TaskPlanningDialog` (`src/components/planner/ProjectSteps.jsx`,
+  which reuse `ProjectView` and `TaskDialog` and load the business API
+  themselves; admin only). A project's `kind` (project | quick job) is set
+  in the ⋯ modal; the Area tab shows the linked business's link and "done
+  by" date (`BusinessRow`).
 - **Inbox** (Operations section `inbox`, `InboxApp`): new ideas are written
   down, not started. `BusinessIdea` stores only `inbox | planned | dropped`
   and `revisitOn`; later / active / done come from `ideaStateOf()`. An idea's
@@ -476,8 +493,8 @@ README.md has the commands.
   of the 90% end costs least, re-running `planSchedule` each step.
   `BusinessWorkItem.crash` = { hours (fastest), cost (extra) }; without it
   the best case counts, at an unknown cost, tried last.
-- **Areas → projects → tasks** (Business v2, section `business2`; the
-  classic Business page stays as it was). An **area** is a Planner `Project`
+- **Areas → projects → tasks** (the model Business v2 introduced; its screen
+  is now Operations → Areas). An **area** is a Planner `Project`
   (Lexis Hub, UniEuropeia, My tasks); a business may be linked to one
   (`Business.area`, one business per area). A **project** is a
   `ProjectMilestone` of the area, with `goal` and `kind` ("project": plan →
@@ -594,6 +611,23 @@ README.md has the commands.
   sits on in the week plan. Every route rejects an end before its start; the
   browser helpers are `spanOf()`, `formatDateRange()` and `isInvalidRange()`
   in `src/lib/milestones.js`.
+- **Goals, functions and the area page** (the plan is movez-studio Admin →
+  Manual → Business structure). A `Goal` may have an `area` (the area's
+  objective) or none (personal). A project (`ProjectMilestone`) may name
+  the `businessFunction` that owns it (an id from
+  `src/lib/business/functions.js`, offered from the area's Studio org) and
+  the goal it `servesGoal` (one of the user's own goals; projects serve
+  goals, never the reverse). Goal progress is derived from the projects
+  serving it (`goalProgress()` in `src/lib/goals.mjs`), never stored; a
+  goal no project serves is ticked by hand. Deleting a goal clears
+  `servesGoal`; deleting an area makes its goals personal; a Studio merge
+  moves them. Task topics fold into functions (`TOPICS[].fn`,
+  `functionOfTopic()`). The area page (`ProjectPageView`, in Operations →
+  Areas through `AreasApp`) is one card per
+  project holding its tasks, grouped by function (masonry, two columns
+  from lg) once the area has an org and a project has a function; the
+  Studio profile is folded to one line (`pomo.areaStudioOpen`, per
+  device). Shared chips and pickers: `src/components/planner/ProjectLinks.jsx`.
 - Milestone progress is never stored: `milestoneProgress()` in
   `src/lib/milestones.js` derives it from the tasks assigned to the milestone
   (a completed milestone reads 100 %). Statuses live there too.
@@ -609,11 +643,11 @@ README.md has the commands.
   edits and reorders before `/api/projects/structure` creates anything.
 - Planner UI lives in `src/components/planner`: the shared `TaskRow`,
   the project "⋮" modal (`ProjectManageModal`), the creation flow
-  (`NewProjectModal`), the suggestion dialog (`SuggestDialog`) and the Tasks
-  tab views (board column strip, `ProjectPageView`, `TimelineView`: one row
-  per project, a lane per dated milestone, marks for dated tasks; a project
-  without dates spans its contents). The Tasks tab keeps its view in
-  `?view=` and the open project in `?project=`.
+  (`NewProjectModal`), the suggestion dialog (`SuggestDialog`) and the area
+  views (`AreasOverview` with `TimelineView`: one row per area, a lane per
+  dated project, marks for dated tasks; an area without dates spans its
+  contents; `ProjectPageView`). They are mounted by `AreasApp` in
+  Operations, not by the planner.
 
 ## Cycles (routine tasks) and the calendar
 
@@ -786,7 +820,7 @@ README.md has the commands.
 
 ## The planner
 
-- Four sections in `TABS` (`src/app/planner/page.js`): tasks, calendar
+- Four sections in `TABS` (`src/app/planner/page.js`): goals, calendar
   (`DEFAULT_TAB`: what a bare `/planner` opens), schedule and **routines**,
   which holds habits and cycles behind
   `ROUTINE_VIEWS` (`?view=habits|cycles`). They are still two features in the
@@ -797,6 +831,9 @@ README.md has the commands.
   rest of `src/lib/routineSchedule.js` keep their names too.
 - `LEGACY_TABS` and `LEGACY_VIEWS` map older links (`?tab=habits`, and the
   `?tab=rituals` the section briefly used) onto the current section and view.
+  Areas live in Operations: `?tab=tasks` (the old Areas tab) redirects
+  there. The planner keeps tasks and milestones only for the calendar's
+  Tasks column and the task window.
 - The section list (`renderSectionNav()`) is part of every sidebar through
   `withSections()`, on every tab, and the sidebar is what the phone drawer
   shows. There is no horizontal tab strip; do not bring one back for a new

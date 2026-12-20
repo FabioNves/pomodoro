@@ -1,22 +1,22 @@
 "use client";
 
 // Operations: the running side of things, as sections in a sidebar like the
-// planner's. Business is the six-phase business workspace (admin only);
-// Inbox the ideas waiting to be planned, put off or dropped, with the
-// work-in-progress limits; Plan all open work on one Gantt chart with the
-// critical path (both admin only, they work on Business);
+// planner's. Areas (the default) is every area with its projects, goals and
+// tasks (src/components/areas/AreasApp: ?view=overview|area, ?area=); it
+// was the planner's Areas tab, and it replaced the Business and Business v2
+// sections (their links are sent to it: RETIRED). Inbox the ideas waiting to
+// be planned, put off or dropped, with the work-in-progress limits; Plan all
+// open work on one Gantt chart with the critical path (both admin only);
 // Personal Budget the monthly money view (src/components/budget). The open
-// section is ?section= (absent means DEFAULT_SECTION); each section keeps the rest of the query for itself:
-// Business reads ?b= / ?phase= / ?item=, Business v2 ?area= / ?project= /
-// ?task= / ?tab= (areas → projects → tasks, beside the classic page), the
-// budget ?view= / ?month= / ?year=.
+// section is ?section= (absent means DEFAULT_SECTION); each section keeps the
+// rest of the query for itself: Areas ?view= / ?area=, the budget ?view= /
+// ?month= / ?year=.
 
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { jwtDecode } from "jwt-decode";
 import Navbar from "@/components/Navbar";
-import BusinessApp from "@/components/business/BusinessApp";
-import BusinessV2App from "@/components/business/BusinessV2App";
+import AreasApp from "@/components/areas/AreasApp";
 import InboxApp from "@/components/business/InboxApp";
 import PlanApp from "@/components/business/PlanApp";
 import BudgetApp from "@/components/budget/BudgetApp";
@@ -25,18 +25,14 @@ import { useAccess } from "@/lib/access/client";
 import BrandLoader from "@/components/brand/BrandLoader";
 
 const SECTIONS = [
-  {
-    key: "business",
-    label: "Business",
-    hint: "Define, build, launch, operate, measure and improve",
-    feature: "business",
-  },
-  { key: "business2", label: "Business v2", short: "v2", hint: "Areas, their projects and tasks", feature: "business" },
+  { key: "areas", label: "Areas", hint: "Areas, their projects, goals and tasks", feature: "planner" },
   { key: "inbox", label: "Inbox", hint: "New ideas, decided once a week", feature: "business" },
   { key: "plan", label: "Plan", hint: "All open work on one timeline, with the critical path", feature: "business" },
   { key: "budget", label: "Personal Budget", short: "Budget", hint: "Income, expenses and investments", feature: "budget" },
 ];
-const DEFAULT_SECTION = "business";
+const DEFAULT_SECTION = "areas";
+// Retired sections: their links open Areas (Business v2's ?area= the area page).
+const RETIRED = new Set(["business", "business2"]);
 
 function OperationsInner({ user, onLogout }) {
   const router = useRouter();
@@ -45,6 +41,11 @@ function OperationsInner({ user, onLogout }) {
   // Admin-only sections are left out for everyone else, as in the navbar.
   const sections = SECTIONS.filter((s) => !(s.feature && access.hidden(s.feature)));
   const sectionParam = searchParams.get("section");
+  useEffect(() => {
+    if (!RETIRED.has(sectionParam)) return;
+    const area = sectionParam === "business2" ? searchParams.get("area") : null;
+    router.replace(`/operations?section=areas${area ? `&view=area&area=${encodeURIComponent(area)}` : ""}`);
+  }, [sectionParam, searchParams, router]);
   const active =
     sections.find((s) => s.key === sectionParam) ||
     sections.find((s) => s.key === DEFAULT_SECTION) ||
@@ -86,25 +87,17 @@ function OperationsInner({ user, onLogout }) {
   );
 
   const main =
-    active?.key === "plan" ? (
+    active?.key === "areas" ? (
+      <LockedScreen feature="planner" title="Areas" description="Areas, their projects, goals and tasks.">
+        <AreasApp />
+      </LockedScreen>
+    ) : active?.key === "plan" ? (
       <LockedScreen feature="business" title="Plan" description="All open work on one timeline, with the critical path.">
         <PlanApp />
-      </LockedScreen>
-    ) : active?.key === "business2" ? (
-      <LockedScreen feature="business" title="Business v2" description="Areas, their projects and tasks.">
-        <BusinessV2App />
       </LockedScreen>
     ) : active?.key === "inbox" ? (
       <LockedScreen feature="business" title="Inbox" description="New ideas wait here and are decided once a week.">
         <InboxApp />
-      </LockedScreen>
-    ) : active?.key === "business" ? (
-      <LockedScreen
-        feature="business"
-        title="Business"
-        description="Six connected phases for creating, running and improving a business."
-      >
-        <BusinessApp />
       </LockedScreen>
     ) : (
       <LockedScreen
@@ -120,9 +113,10 @@ function OperationsInner({ user, onLogout }) {
     <div className="w-screen flex-1 transition-colors duration-300">
       <Navbar user={user} onLogout={onLogout} />
 
-      {/* Phones: the sections as a strip above the content. */}
+      {/* Phones: the sections as a strip above the content, scrolling
+          sideways when they do not fit. */}
       <div className="md:hidden px-3 pt-2 pb-3">
-        <div className="flex gap-1 p-1 rounded-xl bg-surface border border-edge" role="tablist" aria-label="Operations sections">
+        <div className="flex gap-1 p-1 rounded-xl bg-surface border border-edge overflow-x-auto [scrollbar-width:none]" role="tablist" aria-label="Operations sections">
           {sections.map((s) => {
             const isActive = active?.key === s.key;
             return (
@@ -132,7 +126,7 @@ function OperationsInner({ user, onLogout }) {
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => setSection(s.key)}
-                className={`flex-1 px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                className={`flex-1 shrink-0 whitespace-nowrap px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
                   isActive ? "bg-primary-soft text-primary" : "text-fg-muted hover:bg-surface-hover"
                 }`}
               >

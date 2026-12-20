@@ -16,6 +16,7 @@ import TimelineView from "@/components/planner/TimelineView";
 import { StatusPill, ProgressBar, MilestoneMeta } from "@/components/planner/MilestoneBits";
 import { getProjectColorMeta } from "@/lib/projectColors";
 import { compareMilestones, idOf, milestoneProgress } from "@/lib/milestones";
+import { StudioOrgsBlock } from "@/components/planner/StudioAreaLink";
 
 function ProjectLine({ milestone, tasks, onOpen }) {
   const progress = milestoneProgress(milestone, tasks);
@@ -156,7 +157,7 @@ function IdeaModal({ area, onClose }) {
   );
 }
 
-export default function AreasOverview({ projects, milestones, tasks, tasksByProject, onOpenArea, onManageProject, onNewArea, canAddIdea = false }) {
+export default function AreasOverview({ projects, milestones, tasks, tasksByProject, onOpenArea, onManageProject, onNewArea, onStudioChange, canAddIdea = false }) {
   const [ideaArea, setIdeaArea] = useState(null);
   const byArea = useMemo(() => {
     const map = new Map();
@@ -208,6 +209,9 @@ export default function AreasOverview({ projects, milestones, tasks, tasksByProj
         ) : (
           <p className="text-sm text-fg-muted">Create an area to start adding projects and tasks.</p>
         )}
+        <div className="pt-3">
+          <StudioOrgsBlock projects={projects} onOpenArea={onOpenArea} onChanged={onStudioChange} />
+        </div>
       </div>
       {ideaArea ? <IdeaModal key={String(ideaArea._id)} area={ideaArea} onClose={() => setIdeaArea(null)} /> : null}
     </div>

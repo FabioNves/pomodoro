@@ -33,7 +33,7 @@ import BrandLoader from "@/components/brand/BrandLoader";
 const ROUTES = {
   timer: "/timer",
   analytics: "/analytics",
-  tasks: "/planner?tab=tasks",
+  tasks: "/operations?section=areas",
   calendar: "/planner?tab=calendar",
   schedule: "/planner?tab=schedule",
   habits: "/planner?tab=routines&view=habits",

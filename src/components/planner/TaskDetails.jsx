@@ -16,6 +16,11 @@ import { createPortal } from "react-dom";
 import ModalShell from "@/components/planner/ModalShell";
 import { getProjectColorMeta } from "@/lib/projectColors";
 import { formatDateRange, isInvalidRange } from "@/lib/milestones";
+import Dropdown from "@/components/ui/Dropdown";
+import { useAccess } from "@/lib/access/client";
+import { OutLink } from "@/components/business/LinkField";
+import { TaskPlanningDialog } from "@/components/planner/ProjectSteps";
+import { expectedHours, formatHours } from "@/lib/business/engine";
 
 const Ctx = createContext(null);
 export const useTaskDetails = () => useContext(Ctx);
@@ -58,9 +63,10 @@ function useFacts(task, projects, milestones, tasks) {
  * @param {(task: object, patch: object) => Promise<any>} props.onUpdate
  *   patch keys: title, notes, scheduledDate, startDate, endDate, milestoneId
  */
-export function TaskDetailsProvider({ projects = [], milestones = [], tasks = [], onUpdate, children }) {
+export function TaskDetailsProvider({ projects = [], milestones = [], tasks = [], onUpdate, onRefresh, children }) {
   const [peek, setPeek] = useState(null); // { id, rect, pinned }
   const [openId, setOpenId] = useState(null);
+  const [planning, setPlanning] = useState(null); // { areaId, taskId }
   const openTimer = useRef(0);
   const closeTimer = useRef(0);
   const clear = () => { clearTimeout(openTimer.current); clearTimeout(closeTimer.current); };
@@ -121,8 +127,18 @@ export function TaskDetailsProvider({ projects = [], milestones = [], tasks = []
           tasks={tasks}
           onUpdate={onUpdate}
           onClose={() => setOpenId(null)}
+          onPlan={() => {
+            setOpenId(null);
+            setPlanning({ areaId: idOf(openTask.project), taskId: String(openTask._id) });
+          }}
         />
       ) : null}
+      <TaskPlanningDialog
+        areaId={planning?.areaId || null}
+        taskId={planning?.taskId || null}
+        onClose={() => setPlanning(null)}
+        onChanged={onRefresh}
+      />
     </Ctx.Provider>
   );
 }
@@ -224,7 +240,35 @@ function PeekCard({ task, rect, pinned, projects, milestones, tasks, onEnter, on
   );
 }
 
-function TaskWindow({ task, projects, milestones, tasks, onUpdate, onClose }) {
+/** A task's planning fields (time, waits on, link) and the way to change them. */
+function PlanningFacts({ task, tasks, onPlan }) {
+  const access = useAccess();
+  const hours = expectedHours(task.estimate);
+  const waits = (task.waitsOn || [])
+    .map((id) => tasks.find((t) => String(t._id) === idOf(id)))
+    .filter((t) => t && !t.completed);
+  const link = task.link?.href ? { label: task.link.label || "Open", href: task.link.href } : null;
+  const any = hours || waits.length || link;
+  // The business API behind the planning dialog is admin only for now.
+  const canPlan = Boolean(onPlan && task.project && access.feature("business")?.allowed);
+  if (!any && !canPlan) return null;
+  return (
+    <div className="py-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-sm">
+      {hours ? <span><span className="text-xs text-fg-subtle">Time </span>~{formatHours(hours)}</span> : null}
+      {waits.length ? (
+        <span className="min-w-0 truncate"><span className="text-xs text-fg-subtle">Waits on </span>{waits.map((t) => t.title).join(", ")}</span>
+      ) : null}
+      {link ? <OutLink link={link} className="inline-flex items-center gap-1 min-w-0 text-primary hover:underline underline-offset-2" /> : null}
+      {canPlan ? (
+        <button type="button" onClick={onPlan} className={`text-xs font-medium text-primary hover:underline underline-offset-2 ${any ? "ml-auto" : ""}`}>
+          {any ? "Change time & order" : "Add time, order & link"}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+function TaskWindow({ task, projects, milestones, tasks, onUpdate, onClose, onPlan }) {
   const facts = useFacts(task, projects, milestones, tasks);
   const [editing, setEditing] = useState(false);
   const [form, setForm] = useState(null);
@@ -289,12 +333,20 @@ function TaskWindow({ task, projects, milestones, tasks, onUpdate, onClose }) {
           </div>
           {rangeBad ? <p className="text-xs text-danger">End is before start.</p> : null}
           {!task.parentTask && projectMilestones.length ? (
-            <label className="block text-xs font-medium text-fg-muted">Milestone
-              <select className={`${field} mt-1`} value={form.milestoneId} onChange={(e) => set("milestoneId", e.target.value)}>
-                <option value="">Unassigned</option>
-                {projectMilestones.map((m) => <option key={m._id} value={String(m._id)}>{m.name}</option>)}
-              </select>
-            </label>
+            <div className="text-xs font-medium text-fg-muted">
+              <span className="block mb-1">Project</span>
+              <Dropdown
+                value={form.milestoneId}
+                onChange={(v) => set("milestoneId", v || "")}
+                options={[
+                  { value: "", label: "Outside a project", colorClass: "border border-edge-strong" },
+                  ...projectMilestones.map((m) => ({ value: String(m._id), label: m.name, colorClass: "bg-primary" })),
+                ]}
+                block
+                menuLabel="Project"
+                triggerClassName="rounded-lg! bg-surface-2! px-3! py-2! hover:border-edge-strong"
+              />
+            </div>
           ) : null}
           {error ? <p role="alert" className="text-xs text-danger">{error}</p> : null}
         </div>
@@ -314,6 +366,7 @@ function TaskWindow({ task, projects, milestones, tasks, onUpdate, onClose }) {
             <div><dt className="text-xs text-fg-subtle">Date</dt><dd className="mt-0.5">{facts.date || "—"}</dd></div>
             <div><dt className="text-xs text-fg-subtle">Start – end</dt><dd className="mt-0.5">{facts.span || "—"}</dd></div>
           </dl>
+          <PlanningFacts task={task} tasks={tasks} onPlan={onPlan} />
           <section className="py-4">
             <h3 className="text-sm font-semibold mb-1.5">Notes</h3>
             <p className="text-sm leading-relaxed text-fg-muted whitespace-pre-wrap break-words">{task.notes || "No notes yet."}</p>

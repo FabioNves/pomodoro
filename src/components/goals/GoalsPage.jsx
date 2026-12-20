@@ -5,21 +5,22 @@ import CalendarPicker from "@/components/ui/CalendarPicker";
 import HelpPopover from "@/components/ui/HelpPopover";
 import GoalActions from "./GoalActions";
 import GoalItemList from "./GoalItemList";
-import { CYCLE, GOAL_HELP, goalItems, compareGoals, dateKey, goalDate, goalInPeriod, goalOrderAt, nextPeriod, periodEnd, periodLabel, periodStart, shiftDate } from "@/lib/goals.mjs";
+import { AreaChip, AreaPicker, GoalProgress } from "./GoalLinks";
+import { CYCLE, GOAL_HELP, goalItems, goalProgress, compareGoals, dateKey, goalDate, goalInPeriod, goalOrderAt, nextPeriod, periodEnd, periodLabel, periodStart, shiftDate } from "@/lib/goals.mjs";
 
 export const inputClass = "w-full rounded-xl border border-edge bg-surface px-3 py-2 text-sm text-fg focus:outline-none focus:ring-2 focus:ring-primary/40";
 export const buttonClass = "rounded-lg border border-edge px-3 py-2 text-sm font-medium hover:bg-surface-hover disabled:opacity-40";
 export const primaryClass = "rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover disabled:opacity-40";
 export const cadenceName = { year: "Yearly", month: "Monthly", week: "Weekly" };
 
-export function GoalEditor({ initial, weekStartsOn, onSave, onDelete, onClose }) {
+export function GoalEditor({ initial, weekStartsOn, projects = [], onSave, onDelete, onClose }) {
   const [form, setForm] = useState(() => ({ ...initial, purpose: goalItems(initial.purpose).length ? goalItems(initial.purpose) : [""], action: goalItems(initial.action).length ? goalItems(initial.action) : [""] }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const update = (key, value) => setForm((f) => ({ ...f, [key]: value }));
   async function submit(e) {
     e.preventDefault(); setBusy(true); setError("");
-    try { await onSave({ ...form, purpose: goalItems(form.purpose), action: goalItems(form.action), id: form._id, periodStart: periodStart(form.periodStart, form.cadence, weekStartsOn) }); onClose(); }
+    try { await onSave({ ...form, purpose: goalItems(form.purpose), action: goalItems(form.action), id: form._id, area: form.area ? String(form.area._id ?? form.area) : null, periodStart: periodStart(form.periodStart, form.cadence, weekStartsOn) }); onClose(); }
     catch (e) { setError(e.message); } finally { setBusy(false); }
   }
   return <ModalShell open title={form._id ? "Edit goal" : "Goal template"} onClose={busy ? undefined : onClose} size="lg" headerRight={<HelpPopover label="Goal template help" title="Goal template guide"><table className="w-full text-sm text-left border border-edge rounded-xl"><thead><tr className="bg-surface-hover"><th className="p-2">Element</th><th className="p-2">Question</th></tr></thead><tbody>{GOAL_HELP.map(([element, question]) => <tr key={element} className="border-t border-edge"><th className="p-2">{element}</th><td className="p-2 text-fg-muted">{question}</td></tr>)}</tbody></table></HelpPopover>}>
@@ -29,7 +30,8 @@ export function GoalEditor({ initial, weekStartsOn, onSave, onDelete, onClose })
         <div className="text-sm font-medium"><span>{form.cadence === "year" ? "Year" : form.cadence === "month" ? "Month" : "Week"}</span><CalendarPicker label={form.cadence === "year" ? "Year" : form.cadence === "month" ? "Month" : "Week"} mode={form.cadence} weekStartsOn={weekStartsOn} className="mt-1" value={form.periodStart} disabled={busy} onChange={(start) => setForm({ ...form, periodStart: start, deadline: periodEnd(start, form.cadence) })} /></div>
       </div>
       {[["outcome", "Goal", "What do I want to achieve?", 200], ["purpose", "Why", "Why does it matter?", 4000], ["metric", "Success criteria", "How do I measure success?", 2000], ["deadline", "Deadline", "By when?"], ["action", "Recurring actions", "What will I consistently do to achieve it?", 4000]].map(([key, label, placeholder, max]) => key === "purpose" || key === "action" ? <GoalItemList key={key} label={label} itemLabel={key === "purpose" ? "Reason" : "Action"} value={form[key]} onChange={(items) => update(key, items)} placeholder={placeholder} disabled={busy} /> : key === "deadline" ? <div key={key} className="text-sm font-semibold"><span>{label}</span><CalendarPicker label="Deadline" className="mt-1 rounded-full" weekStartsOn={weekStartsOn} min={periodStart(form.periodStart, form.cadence, weekStartsOn)} value={form.deadline} disabled={busy} onChange={(date) => update("deadline", date)} /></div> : <label key={key} className="block text-sm font-semibold">{label}<input className={`${inputClass} mt-1 rounded-full`} type="text" required={key === "outcome"} maxLength={max} placeholder={placeholder} value={form[key] || ""} onChange={(e) => update(key, e.target.value)} /></label>)}
-      <label className="block text-sm font-medium">Priority<select className={`${inputClass} mt-1`} value={form.priority} onChange={(e) => update("priority", Number(e.target.value))}><option value={1}>1 · High</option><option value={2}>2 · Medium</option><option value={3}>3 · Low</option></select></label>
+      <div className="grid sm:grid-cols-2 gap-3"><div className="text-sm font-medium"><span>Area</span><AreaPicker value={form.area} onChange={(area) => update("area", area)} projects={projects} disabled={busy} /></div>
+      <label className="block text-sm font-medium">Priority<select className={`${inputClass} mt-1`} value={form.priority} onChange={(e) => update("priority", Number(e.target.value))}><option value={1}>1 · High</option><option value={2}>2 · Medium</option><option value={3}>3 · Low</option></select></label></div>
       <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={!!form.completed} onChange={(e) => update("completed", e.target.checked)} className="accent-primary" />Goal achieved</label>
       {error && <p role="alert" className="text-sm text-red-500">{error}</p>}
       <div className="flex justify-end gap-2 pt-2">
@@ -62,7 +64,7 @@ export function ReviewTasks({ date, reviews, onOpen, onToggleDone, cadences }) {
   })}</div>;
 }
 
-export default function GoalsPage({ store, weekStartsOn, onEdit, onOpen, onReview, onCalendar }) {
+export default function GoalsPage({ store, weekStartsOn, projects = [], milestones = [], onEdit, onOpen, onReview, onCalendar }) {
   const today = dateKey(new Date());
   const [year, setYear] = useState(new Date().getFullYear());
   const [cadence, setCadence] = useState("year");
@@ -95,7 +97,7 @@ export default function GoalsPage({ store, weekStartsOn, onEdit, onOpen, onRevie
     return <div key={goal._id} draggable={!busy} onDragStart={(e) => { e.dataTransfer.setData("application/x-pomo-goal", goal._id); e.dataTransfer.effectAllowed = "move"; }} onDragOver={(e) => e.preventDefault()} onDrop={(e) => drop(e, start, goal)} onClick={(e) => { if (!e.target.closest("button, input, select, a, [role=menu]")) onOpen(goal); }} className="group flex cursor-pointer items-start gap-3 rounded-xl border border-edge bg-surface p-3 hover:border-primary/40">
       <span className="text-fg-subtle cursor-grab pt-1" aria-hidden="true">⠿</span>
       <input type="checkbox" className="mt-1 accent-primary" aria-label={`Complete ${goal.outcome}`} checked={goal.completed} disabled={busy} onChange={(e) => run(() => store.save({ id: goal._id, completed: e.target.checked }))} />
-      <button type="button" aria-label={`View ${goal.outcome}`} onClick={() => onOpen(goal)} className="min-w-0 flex-1 text-left"><span className={`block text-sm font-semibold break-words ${goal.completed ? "line-through text-fg-subtle" : "text-fg"}`}>{goal.outcome}</span>{goal.metric && <span className="block mt-1 text-xs text-fg-muted break-words">{goal.metric}</span>}<span className="block mt-1 text-xs text-fg-subtle">Due {goal.deadline}</span></button>
+      <button type="button" aria-label={`View ${goal.outcome}`} onClick={() => onOpen(goal)} className="min-w-0 flex-1 text-left"><span className={`block text-sm font-semibold break-words ${goal.completed ? "line-through text-fg-subtle" : "text-fg"}`}>{goal.outcome}</span>{goal.metric && <span className="block mt-1 text-xs text-fg-muted break-words">{goal.metric}</span>}<span className="flex flex-wrap items-center gap-x-2 gap-y-1 mt-1 text-xs text-fg-subtle"><span>Due {goal.deadline}</span><AreaChip goal={goal} projects={projects} /><GoalProgress progress={goalProgress(goal, milestones)} /></span></button>
       <div className="flex shrink-0 flex-col items-end gap-1"><div className="flex items-center gap-1"><select aria-label={`Priority for ${goal.outcome}`} className="bg-surface text-xs border border-edge rounded-md p-1" disabled={busy} value={goal.priority} onChange={(e) => run(() => store.save({ id: goal._id, priority: Number(e.target.value) }))}><option value={1}>High</option><option value={2}>Medium</option><option value={3}>Low</option></select><GoalActions goal={goal} onEdit={onEdit} disabled={busy} /></div><div className="flex gap-2"><button title="Move up" aria-label={`Move ${goal.outcome} up`} disabled={busy || index === 0} className="text-xs disabled:opacity-25 p-1" onClick={() => run(() => store.save({ id: goal._id, priority: list[index - 1].priority, order: goalOrderAt(list.filter((g) => g._id !== goal._id), list[index - 1]) }))}>↑</button><button title="Move down" aria-label={`Move ${goal.outcome} down`} disabled={busy || index === list.length - 1} className="text-xs disabled:opacity-25 p-1" onClick={() => run(() => store.save({ id: goal._id, priority: list[index + 1].priority, order: goalOrderAt(list.filter((g) => g._id !== goal._id), list[index + 1], true) }))}>↓</button></div></div>
     </div>;
   }

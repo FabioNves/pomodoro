@@ -18,26 +18,17 @@ import { useWeekSettings } from "@/hooks/useWeekSettings";
 import WeekPicker from "@/components/planner/WeekPicker";
 import { apiJson } from "@/lib/plannerApi";
 import {
-  IconChevron,
   IconPlus,
   IconTrash,
-  IconDotsVertical,
   isInCurrentWeek,
-  compareTasksByOrder,
 } from "@/components/planner/TaskRow";
 import { COLOR_PALETTES, autoShadeIndex, getPalette, levelShadeClass } from "@/lib/habitPalettes";
 import { getProjectColorMeta } from "@/lib/projectColors";
 import WeeklyRoutine from "@/components/WeeklyRoutine";
 import RoutineTasksView from "@/components/RoutineTasksView";
-import ProjectManageModal from "@/components/planner/ProjectManageModal";
-import NewProjectModal from "@/components/planner/NewProjectModal";
-import SuggestDialog from "@/components/planner/SuggestDialog";
-import ProjectPageView from "@/components/planner/ProjectPageView";
-import AreasOverview from "@/components/planner/AreasOverview";
 import TasksPanel from "@/components/planner/TasksPanel";
 import GoalsPanel from "@/components/goals/GoalsPanel";
 import { TaskDetailsProvider } from "@/components/planner/TaskDetails";
-import { compareMilestones, idOf } from "@/lib/milestones";
 import { originDayAfterMove } from "@/lib/weekPlanView";
 import { LockedScreen } from "@/components/access/Gate";
 import { useAccess } from "@/lib/access/client";
@@ -825,9 +816,8 @@ function EditWeekModal({ weekPlan, projects, onSave, onCancel }) {
 // Habits and cycles are both things that come round again, so they share the
 // Routines section with a view switch inside it. A cycle is a recurring task;
 // the model behind it is still RoutineTask.
+// Areas (once ?tab=tasks) moved to Operations: AREAS_URL redirects old links.
 const TABS = [
-  // Key kept as "tasks" so old links (?tab=tasks) still open it.
-  { key: "tasks", label: "Areas" },
   { key: "goals", label: "Goals" },
   { key: "calendar", label: "Calendar" },
   { key: "schedule", label: "Schedule" },
@@ -846,16 +836,16 @@ const DEFAULT_ROUTINE_VIEW = "habits";
 const LEGACY_TABS = { habits: { tab: "routines", view: "habits" }, rituals: { tab: "routines" } };
 const LEGACY_VIEWS = { routines: "cycles" };
 
-// Areas tab views. An area is a Planner project (Lexis Hub, D-Movez…); the
-// projects inside it are its milestones. Overview = the timeline with every
-// area and its projects below; Area = one area's page, with its projects and
-// tasks. ?view=timeline and ?view=board (older links) open the overview.
-const TASK_VIEWS = [
-  { key: "overview", label: "Overview", hint: "The timeline, and every area with its projects" },
-  { key: "project", label: "Area", hint: "One area: its projects and tasks" },
-];
-const LEGACY_TASK_VIEWS = { timeline: "overview", board: "overview" };
-const DEFAULT_TASK_VIEW = "overview";
+/**
+ * Where an old Areas-tab link (?tab=tasks, with ?view=project&project=<id>
+ * for one area) goes now: Operations → Areas.
+ */
+function areasUrlFor(searchParams) {
+  const project = searchParams.get("project");
+  return searchParams.get("view") === "project" && project
+    ? `/operations?section=areas&view=area&area=${encodeURIComponent(project)}`
+    : "/operations?section=areas";
+}
 
 /* ╔══════════════════════════════════════════════════════╗
    ║  Page (inner — uses useSearchParams)                 ║
@@ -882,14 +872,13 @@ function PlannerPageInner() {
     [router, searchParams],
   );
 
-  // Tasks tab views: board (the original columns), project (one project:
-  // info → milestones → tasks) and timeline (one row per project on a time
-  // axis). Kept in ?view= and ?project=.
+  // The Areas tab moved to Operations; its old links go there.
+  const movedToAreas = tabParam === "tasks";
+  useEffect(() => {
+    if (movedToAreas) router.replace(areasUrlFor(searchParams));
+  }, [movedToAreas, router, searchParams]);
+
   const viewParam = searchParams.get("view");
-  const tasksView = TASK_VIEWS.some((v) => v.key === viewParam)
-    ? viewParam
-    : LEGACY_TASK_VIEWS[viewParam] || DEFAULT_TASK_VIEW;
-  const selectedProjectId = searchParams.get("project");
 
   // Calendar + Tasks side by side: ?tab=calendar&view=split. The tasks
   // column only exists on screens wide enough for both (lg and up).
@@ -907,8 +896,8 @@ function PlannerPageInner() {
     [router, searchParams],
   );
 
-  // Routines views: habits or cycles, kept in the same ?view= as the Tasks
-  // tab (only one section is open at a time).
+  // Routines views: habits or cycles, kept in the same ?view= as the
+  // calendar's columns (only one section is open at a time).
   const namedView = LEGACY_VIEWS[viewParam] || viewParam;
   const routinesView =
     legacy?.view || (ROUTINE_VIEWS.some((v) => v.key === namedView) ? namedView : DEFAULT_ROUTINE_VIEW);
@@ -921,20 +910,6 @@ function PlannerPageInner() {
     },
     [router, searchParams],
   );
-  const setTasksView = useCallback(
-    (view, projectId) => {
-      const params = new URLSearchParams(searchParams.toString());
-      params.set("tab", "tasks");
-      params.set("view", view);
-      if (projectId !== undefined) {
-        if (projectId) params.set("project", String(projectId));
-        else params.delete("project");
-      }
-      router.replace(`/planner?${params.toString()}`, { scroll: false });
-    },
-    [router, searchParams],
-  );
-
   const [user, setUser] = useState(null);
   const mountedRef = useRef(true);
   // Which day a week starts on (Settings); planner weeks follow it.
@@ -953,15 +928,9 @@ function PlannerPageInner() {
   // ── shared: projects (used by tasks + schedule) ──────
   const [projects, setProjects] = useState([]);
 
-  // ── tasks state ───────────────────────────────────────
+  // ── tasks state (the calendar's Tasks column, the task window) ──
   const [tasks, setTasks] = useState([]);
-  const [projectsOpen, setProjectsOpen] = useState(true);
   const [milestones, setMilestones] = useState([]);
-  // Root-mounted dialogs: the project "⋮" modal, the creation flow and the
-  // AI suggestion dialog opened from the project page.
-  const [manage, setManage] = useState(null); // { project, tab }
-  const [newProjectOpen, setNewProjectOpen] = useState(false);
-  const [suggest, setSuggest] = useState(null); // { kind, project, milestone }
 
   // ── habits state ──────────────────────────────────────
   const [habits, setHabits] = useState([]);
@@ -1202,101 +1171,6 @@ function PlannerPageInner() {
 
   /* ── tasks callbacks ───────────────────────────────── */
 
-  const tasksByProject = useMemo(() => {
-    const map = new Map();
-    for (const t of tasks) {
-      const pid = String(t.project);
-      const list = map.get(pid) || [];
-      list.push(t);
-      map.set(pid, list);
-    }
-    return map;
-  }, [tasks]);
-
-  const milestonesByProject = useMemo(() => {
-    const map = new Map();
-    for (const m of milestones) {
-      const pid = idOf(m.project);
-      const list = map.get(pid) || [];
-      list.push(m);
-      map.set(pid, list);
-    }
-    for (const [k, list] of map.entries()) {
-      map.set(k, [...list].sort(compareMilestones));
-    }
-    return map;
-  }, [milestones]);
-
-  /** Add reviewed milestones/tasks to a project (one request). Throws on error. */
-  const addStructure = useCallback(async (projectId, payload) => {
-    const data = await apiJson("/api/projects/structure", {
-      method: "POST",
-      body: JSON.stringify({ projectId, ...payload }),
-    });
-    if (mountedRef.current) {
-      if (data.milestones?.length)
-        setMilestones((prev) => [...prev, ...data.milestones]);
-      if (data.tasks?.length) setTasks((prev) => [...prev, ...data.tasks]);
-    }
-    return data;
-  }, []);
-
-  /** Creation flow: project first, then the reviewed structure. Throws on error. */
-  const createProject = useCallback(
-    async ({
-      name,
-      description,
-      headerColor,
-      template,
-      startDate,
-      endDate,
-      milestones: structure,
-    }) => {
-      const created = await apiJson("/api/projects", {
-        method: "POST",
-        body: JSON.stringify({
-          name,
-          ...(description ? { description } : {}),
-          ...(template ? { template } : {}),
-          ...(headerColor ? { headerColor } : {}),
-          ...(startDate ? { startDate } : {}),
-          ...(endDate ? { endDate } : {}),
-        }),
-      });
-      if (mountedRef.current) setProjects((prev) => [...prev, created]);
-      if (structure?.length) {
-        await addStructure(created._id, { milestones: structure });
-      }
-      return created;
-    },
-    [addStructure],
-  );
-
-  const updateProject = useCallback(async (project, patch) => {
-    if (mountedRef.current) {
-      setProjects((prev) =>
-        prev.map((p) =>
-          String(p._id) === String(project._id) ? { ...p, ...patch } : p,
-        ),
-      );
-    }
-    try {
-      const updated = await apiJson("/api/projects", {
-        method: "PATCH",
-        body: JSON.stringify({ id: project._id, ...patch }),
-      });
-      if (mountedRef.current)
-        setProjects((prev) =>
-          prev.map((p) =>
-            String(p._id) === String(updated._id) ? updated : p,
-          ),
-        );
-    } catch (e) {
-      console.error(e);
-      refreshProjects();
-    }
-  }, [refreshProjects]);
-
   const addTask = useCallback(
     async (project, title, scheduledDate, milestoneId = null) => {
       const normalized =
@@ -1324,165 +1198,6 @@ function PlannerPageInner() {
     },
     [],
   );
-
-  const renameTask = useCallback(async (task, title) => {
-    try {
-      const updated = await apiJson("/api/tasks", {
-        method: "PATCH",
-        body: JSON.stringify({ id: task._id, title }),
-      });
-      if (mountedRef.current)
-        setTasks((prev) =>
-          prev.map((t) => (t._id === updated._id ? updated : t)),
-        );
-    } catch (e) {
-      console.error(e);
-    }
-  }, []);
-
-  /** Move a task (and its subtasks) to a milestone, or to "Unassigned" (null). */
-  const setTaskMilestone = useCallback(
-    async (task, milestoneId) => {
-      const next = milestoneId ? String(milestoneId) : null;
-      if ((idOf(task.milestone) || null) === next) return;
-      const taskId = String(task._id);
-      if (mountedRef.current) {
-        setTasks((prev) =>
-          prev.map((t) =>
-            String(t._id) === taskId || idOf(t.parentTask) === taskId
-              ? { ...t, milestone: next }
-              : t,
-          ),
-        );
-      }
-      try {
-        await apiJson("/api/tasks", {
-          method: "PATCH",
-          body: JSON.stringify({ id: task._id, milestoneId: next }),
-        });
-      } catch (e) {
-        console.error(e);
-        refreshTasks();
-      }
-    },
-    [refreshTasks],
-  );
-
-  /* ── milestone callbacks ───────────────────────────── */
-
-  const createMilestone = useCallback(async (projectId, data) => {
-    const created = await apiJson("/api/project-milestones", {
-      method: "POST",
-      body: JSON.stringify({ projectId: String(projectId), ...data }),
-    });
-    if (mountedRef.current) setMilestones((prev) => [...prev, created]);
-    return created;
-  }, []);
-
-  const updateMilestone = useCallback(
-    async (milestone, patch) => {
-      const optimistic = { ...patch };
-      if (patch.status === "completed") optimistic.completedAt = new Date().toISOString();
-      else if (patch.status) optimistic.completedAt = null;
-      if (mountedRef.current) {
-        setMilestones((prev) =>
-          prev.map((m) =>
-            String(m._id) === String(milestone._id) ? { ...m, ...optimistic } : m,
-          ),
-        );
-      }
-      try {
-        const updated = await apiJson("/api/project-milestones", {
-          method: "PATCH",
-          body: JSON.stringify({ id: milestone._id, ...patch }),
-        });
-        if (mountedRef.current)
-          setMilestones((prev) =>
-            prev.map((m) => (String(m._id) === String(updated._id) ? updated : m)),
-          );
-      } catch (e) {
-        console.error(e);
-        refreshMilestones();
-      }
-    },
-    [refreshMilestones],
-  );
-
-  const deleteMilestone = useCallback(
-    async (milestone) => {
-      const ok = window.confirm(
-        `Delete milestone "${milestone.name}"? Its tasks are kept and become unassigned.`,
-      );
-      if (!ok) return false;
-      try {
-        await apiJson("/api/project-milestones", {
-          method: "DELETE",
-          body: JSON.stringify({ id: milestone._id }),
-        });
-        if (mountedRef.current) {
-          const mid = String(milestone._id);
-          setMilestones((prev) => prev.filter((m) => String(m._id) !== mid));
-          setTasks((prev) =>
-            prev.map((t) => (idOf(t.milestone) === mid ? { ...t, milestone: null } : t)),
-          );
-        }
-        return true;
-      } catch (e) {
-        console.error(e);
-        refreshMilestones();
-        return false;
-      }
-    },
-    [refreshMilestones],
-  );
-
-  const reorderMilestones = useCallback(
-    async (projectId, orderedIds) => {
-      const orderById = new Map(orderedIds.map((id, i) => [String(id), i]));
-      if (mountedRef.current) {
-        setMilestones((prev) =>
-          prev.map((m) =>
-            orderById.has(String(m._id)) ? { ...m, order: orderById.get(String(m._id)) } : m,
-          ),
-        );
-      }
-      try {
-        await apiJson("/api/project-milestones/reorder", {
-          method: "PATCH",
-          body: JSON.stringify({ projectId: String(projectId), orderedIds }),
-        });
-      } catch (e) {
-        console.error(e);
-        refreshMilestones();
-      }
-    },
-    [refreshMilestones],
-  );
-
-  const openManage = useCallback((project, tab = "project") => {
-    setManage({ project, tab });
-  }, []);
-
-  const openProjectPage = useCallback(
-    (project) => setTasksView("project", project?._id || null),
-    [setTasksView],
-  );
-
-  const createSubtask = useCallback(async (project, parentTask, title) => {
-    try {
-      const created = await apiJson("/api/tasks", {
-        method: "POST",
-        body: JSON.stringify({
-          projectId: project._id,
-          title,
-          parentTaskId: parentTask._id,
-        }),
-      });
-      if (mountedRef.current) setTasks((prev) => [...prev, created]);
-    } catch (e) {
-      console.error(e);
-    }
-  }, []);
 
   const toggleTask = useCallback(async (task) => {
     try {
@@ -1549,58 +1264,6 @@ function PlannerPageInner() {
     }
   }, []);
 
-  /** Planned span of a task ({ startDate, endDate } as "YYYY-MM-DD" or null). */
-  const setTaskDates = useCallback(
-    async (task, { startDate, endDate }) => {
-      const patch = {
-        startDate: startDate || null,
-        endDate: endDate || null,
-      };
-      if (mountedRef.current) {
-        setTasks((prev) =>
-          prev.map((t) => (t._id === task._id ? { ...t, ...patch } : t)),
-        );
-      }
-      try {
-        const updated = await apiJson("/api/tasks", {
-          method: "PATCH",
-          body: JSON.stringify({ id: task._id, ...patch }),
-        });
-        if (mountedRef.current)
-          setTasks((prev) =>
-            prev.map((t) => (t._id === updated._id ? updated : t)),
-          );
-      } catch (e) {
-        console.error(e);
-        refreshTasks();
-      }
-    },
-    [refreshTasks],
-  );
-
-  const deleteProject = useCallback(async (project) => {
-    const ok = window.confirm(
-      `Delete project "${project.name}"? Its milestones and tasks are deleted too.`,
-    );
-    if (!ok) return false;
-    try {
-      await apiJson("/api/projects", {
-        method: "DELETE",
-        body: JSON.stringify({ id: project._id }),
-      });
-      if (mountedRef.current) {
-        const pid = String(project._id);
-        setProjects((prev) => prev.filter((p) => String(p._id) !== pid));
-        setTasks((prev) => prev.filter((t) => String(t.project) !== pid));
-        setMilestones((prev) => prev.filter((m) => idOf(m.project) !== pid));
-      }
-      return true;
-    } catch (e) {
-      console.error(e);
-      return false;
-    }
-  }, []);
-
   const deleteTask = useCallback(
     async (task) => {
       const label = task?.title ? `"${task.title}"` : "this task";
@@ -1638,114 +1301,6 @@ function PlannerPageInner() {
             return prev.filter((t) => !toDelete.has(String(t._id)));
           });
         }
-      } catch (e) {
-        console.error(e);
-        refreshTasks();
-      }
-    },
-    [refreshTasks],
-  );
-
-  const moveTask = useCallback(
-    async ({ taskId, toProjectId, beforeTaskId, scheduledForLater }) => {
-      const current = tasksRef.current;
-      const dragged = current.find((t) => String(t._id) === String(taskId));
-      if (!dragged) return;
-      if (dragged.parentTask) return;
-      if (dragged.completed) return;
-
-      const fromProjectId = String(dragged.project);
-      const targetProjectId = String(toProjectId);
-      const sourceIsLater = !!dragged.scheduledForLater;
-      const targetIsLater = !!scheduledForLater;
-
-      const isInSection = (pid, later) => (t) =>
-        !t.completed &&
-        !t.parentTask &&
-        String(t.project) === String(pid) &&
-        !!t.scheduledForLater === later;
-      const sortList = (list) => [...list].sort(compareTasksByOrder);
-
-      const sameList =
-        fromProjectId === targetProjectId && sourceIsLater === targetIsLater;
-
-      const baseFrom = sortList(
-        current
-          .filter(isInSection(fromProjectId, sourceIsLater))
-          .filter((t) => String(t._id) !== String(taskId)),
-      );
-      const baseTo = sameList
-        ? baseFrom
-        : sortList(
-            current
-              .filter(isInSection(targetProjectId, targetIsLater))
-              .filter((t) => String(t._id) !== String(taskId)),
-          );
-
-      let insertIndex = baseTo.length;
-      if (beforeTaskId) {
-        const idx = baseTo.findIndex(
-          (t) => String(t._id) === String(beforeTaskId),
-        );
-        if (idx >= 0) insertIndex = idx;
-      }
-
-      const moved = {
-        ...dragged,
-        project: targetProjectId,
-        scheduledForLater: targetIsLater,
-      };
-      const nextTo = [...baseTo];
-      nextTo.splice(insertIndex, 0, moved);
-
-      const updates = [];
-      const nextById = new Map();
-      const applyOrders = (list, pid) => {
-        list.forEach((t, idx) => {
-          const id = String(t._id);
-          const isMoved = id === String(taskId);
-          const update = {
-            id,
-            order: idx,
-            ...(isMoved || String(t.project) !== String(pid)
-              ? { projectId: String(pid) }
-              : {}),
-            ...(isMoved ? { scheduledForLater: targetIsLater } : {}),
-            ...(isMoved && fromProjectId !== targetProjectId
-              ? { milestoneId: null }
-              : {}),
-          };
-          updates.push(update);
-          nextById.set(id, update);
-        });
-      };
-
-      if (sameList) {
-        applyOrders(nextTo, targetProjectId);
-      } else {
-        applyOrders(baseFrom, fromProjectId);
-        applyOrders(nextTo, targetProjectId);
-      }
-
-      const nextTasks = current.map((t) => {
-        const u = nextById.get(String(t._id));
-        if (!u) return t;
-        const updated = { ...t, order: u.order };
-        if (u.projectId) updated.project = u.projectId;
-        if (Object.prototype.hasOwnProperty.call(u, "milestoneId"))
-          updated.milestone = u.milestoneId;
-        if (typeof u.scheduledForLater === "boolean")
-          updated.scheduledForLater = u.scheduledForLater;
-        return updated;
-      });
-
-      if (mountedRef.current) setTasks(nextTasks);
-
-      try {
-        await apiJson("/api/tasks/reorder", {
-          method: "PATCH",
-          body: JSON.stringify({ updates }),
-        });
       } catch (e) {
         console.error(e);
         refreshTasks();
@@ -2210,86 +1765,6 @@ function PlannerPageInner() {
      ║  Sidebar renderers (per tab)                       ║
      ╚════════════════════════════════════════════════════╝ */
 
-  const renderTasksSidebar = () => (
-    <div className="bg-surface border border-edge rounded-2xl shadow-sm p-3">
-      <button
-        type="button"
-        className="w-full flex items-center justify-between px-2 py-2 rounded-lg hover:bg-surface-hover"
-        onClick={() => setProjectsOpen((v) => !v)}
-      >
-        <span className="font-semibold">Areas</span>
-        <IconChevron open={projectsOpen} className="w-4 h-4" />
-      </button>
-
-      <AnimatePresence>
-        {projectsOpen ? (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-          >
-            <div className="mt-2 space-y-1">
-              {projects.map((p) => {
-                const colorMeta = getProjectColorMeta(p.headerColor);
-                const isSelected =
-                  tasksView === "project" &&
-                  String(p._id) === String(selectedProjectId);
-                return (
-                  <div
-                    key={p._id}
-                    className={`group flex items-center gap-2 pl-3 pr-1 py-1.5 rounded-lg text-sm ${
-                      isSelected
-                        ? "bg-primary-soft text-primary"
-                        : "text-fg-muted hover:bg-surface-hover"
-                    }`}
-                  >
-                    <div
-                      className={`w-3 h-3 rounded-full shrink-0 ${colorMeta.swatchClass}`}
-                    />
-                    <button
-                      type="button"
-                      className="flex-1 min-w-0 truncate text-left py-0.5"
-                      onClick={() => openProjectPage(p)}
-                      title="Open area page"
-                    >
-                      {p.name}
-                    </button>
-                    <button
-                      type="button"
-                      className="opacity-0 group-hover:opacity-100 focus:opacity-100 transition-opacity text-fg-subtle hover:text-fg p-1"
-                      aria-label="Project menu"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        openManage(p, "project");
-                      }}
-                    >
-                      <IconDotsVertical className="w-4 h-4" />
-                    </button>
-                  </div>
-                );
-              })}
-              {!projects.length ? (
-                <div className="px-3 py-2 text-sm text-fg-subtle">
-                  No areas yet
-                </div>
-              ) : null}
-            </div>
-
-            <div className="mt-3">
-              <button
-                type="button"
-                className="w-full px-3 py-2 rounded-lg bg-surface-2 border border-edge text-sm font-medium hover:bg-surface-hover"
-                onClick={() => setNewProjectOpen(true)}
-              >
-                + New area
-              </button>
-            </div>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
-    </div>
-  );
-
   const renderHabitsSidebar = () => (
     <div className="bg-surface border border-edge rounded-2xl shadow-sm p-3 overflow-hidden">
       <div className="px-2 py-2 font-semibold text-fg">
@@ -2497,137 +1972,6 @@ function PlannerPageInner() {
   /* ╔════════════════════════════════════════════════════╗
      ║  Main renderers (per tab)                          ║
      ╚════════════════════════════════════════════════════╝ */
-
-  const selectedProject = useMemo(
-    () =>
-      selectedProjectId
-        ? projects.find((p) => String(p._id) === String(selectedProjectId)) || null
-        : null,
-    [projects, selectedProjectId],
-  );
-
-  const taskHandlers = {
-    onToggleTask: toggleTask,
-    onCreateSubtask: createSubtask,
-    onDeleteTask: deleteTask,
-    onMoveTask: moveTask,
-    onSetScheduledDate: setTaskScheduledDate,
-    onSetTaskDates: setTaskDates,
-    onSetTaskMilestone: setTaskMilestone,
-    onRenameTask: renameTask,
-    onDropTask: (taskId, milestoneId) => {
-      const task = tasksRef.current.find((t) => String(t._id) === String(taskId));
-      if (task && !task.parentTask) setTaskMilestone(task, milestoneId);
-    },
-  };
-
-  const renderTasksViewSwitcher = () => (
-    <div className="flex items-center gap-2 px-4 pt-3 md:pr-8">
-      <div
-        className="inline-flex gap-0.5 p-0.5 rounded-lg bg-surface border border-edge"
-        role="tablist"
-        aria-label="Areas view"
-      >
-        {TASK_VIEWS.map((v) => {
-          const isActive = tasksView === v.key;
-          return (
-            <button
-              key={v.key}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              title={v.hint}
-              onClick={() =>
-                setTasksView(
-                  v.key,
-                  v.key === "project" && !selectedProjectId && projects.length
-                    ? projects[0]._id
-                    : undefined,
-                )
-              }
-              className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-                isActive
-                  ? "bg-primary-soft text-primary"
-                  : "text-fg-muted hover:bg-surface-hover"
-              }`}
-            >
-              {v.label}
-            </button>
-          );
-        })}
-      </div>
-      {tasksView === "project" && selectedProject ? (
-        <select
-          value={String(selectedProject._id)}
-          onChange={(e) => setTasksView("project", e.target.value)}
-          className="ml-auto md:hidden max-w-[45%] px-2 py-1 rounded-md bg-surface border border-edge text-xs text-fg outline-none"
-          aria-label="Project"
-        >
-          {projects.map((p) => (
-            <option key={p._id} value={String(p._id)}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-      ) : null}
-      <button
-        type="button"
-        className="ml-auto md:hidden shrink-0 whitespace-nowrap px-2.5 py-1 rounded-md bg-primary text-primary-fg text-xs font-medium"
-        onClick={() => setNewProjectOpen(true)}
-      >
-        + Area
-      </button>
-    </div>
-  );
-
-  const renderTasksMain = () => (
-    <div className="h-full flex flex-col">
-      {renderTasksViewSwitcher()}
-      <div className="flex-1 min-h-0">
-        {tasksView === "overview" ? (
-          <AreasOverview
-            projects={projects}
-            milestones={milestones}
-            tasks={tasks}
-            tasksByProject={tasksByProject}
-            onOpenArea={openProjectPage}
-            onManageProject={(project, tab = "project") => openManage(project, tab)}
-            onNewArea={() => setNewProjectOpen(true)}
-            canAddIdea={Boolean(access.feature("business")?.allowed)}
-          />
-        ) : (
-          <ProjectPageView
-            project={selectedProject}
-            projects={projects}
-            milestones={
-              selectedProject
-                ? milestonesByProject.get(String(selectedProject._id)) || []
-                : []
-            }
-            tasks={
-              selectedProject
-                ? tasksByProject.get(String(selectedProject._id)) || []
-                : []
-            }
-            handlers={taskHandlers}
-            onSelectProject={openProjectPage}
-            onManage={(tab) => selectedProject && openManage(selectedProject, tab)}
-            onSuggestMilestones={() =>
-              selectedProject &&
-              setSuggest({ kind: "milestones", project: selectedProject })
-            }
-            onSuggestTasks={(milestone) =>
-              selectedProject &&
-              setSuggest({ kind: "tasks", project: selectedProject, milestone })
-            }
-            onAddTask={addTask}
-            onUpdateMilestone={updateMilestone}
-            onUpdateProject={(patch) => selectedProject && updateProject(selectedProject, patch)}
-          />
-        )}
-      </div>
-    </div>
-  );
 
   const renderHabitsMain = () => (
     <div className="h-full overflow-auto p-4 md:p-6">
@@ -3050,6 +2394,7 @@ function PlannerPageInner() {
             <TasksPanel
               projects={projects}
               tasks={tasks}
+              milestones={milestones}
               weekPlan={selectedWeekPlan}
               onAddTask={addTask}
               onToggleTask={toggleTask}
@@ -3063,6 +2408,8 @@ function PlannerPageInner() {
           <div className="hidden lg:block w-[300px] xl:w-[340px] shrink-0 min-h-0">
             <GoalsPanel
               goals={goalStore.goals}
+              projects={projects}
+              milestones={milestones}
               weekStart={selectedWeekPlan.weekStart}
               weekStartsOn={weekStartsOn}
               loading={goalStore.loading}
@@ -3100,9 +2447,7 @@ function PlannerPageInner() {
     ? null
     : activeTab === "goals"
       ? <div className="p-3 text-xs text-fg-muted">Plan your year, shape your months, and choose what matters each week. Weekly goals appear in the matching calendar week.</div>
-    : activeTab === "tasks"
-      ? renderTasksSidebar()
-      : activeTab === "routines"
+    : activeTab === "routines"
         ? routinesView === "cycles"
           ? renderCyclesSidebar()
           : renderHabitsSidebar()
@@ -3110,7 +2455,7 @@ function PlannerPageInner() {
   // The sections are always there, even where the tab itself is locked.
   const sidebar = withSections(sectionBody);
 
-  const TAB_TITLES = { goals: "Goals", tasks: "Planner", calendar: "Calendar", schedule: "Schedule", routines: "Routines" };
+  const TAB_TITLES = { goals: "Goals", calendar: "Calendar", schedule: "Schedule", routines: "Routines" };
   const main = tabLocked
     ? (
         <div className="h-full overflow-y-auto pt-4">
@@ -3118,10 +2463,8 @@ function PlannerPageInner() {
         </div>
       )
     : activeTab === "goals"
-      ? <GoalsPage store={goalStore} weekStartsOn={weekStartsOn} onEdit={setGoalEditor} onOpen={(goal) => setGoalSummaryId(goal._id)} onReview={setPlanningReview} onCalendar={openGoalCalendar} />
-    : activeTab === "tasks"
-      ? renderTasksMain()
-      : activeTab === "routines"
+      ? <GoalsPage store={goalStore} weekStartsOn={weekStartsOn} projects={projects} milestones={milestones} onEdit={setGoalEditor} onOpen={(goal) => setGoalSummaryId(goal._id)} onReview={setPlanningReview} onCalendar={openGoalCalendar} />
+    : activeTab === "routines"
         ? renderRoutinesMain()
         : activeTab === "calendar"
           ? renderScheduleMain("calendar")
@@ -3223,60 +2566,9 @@ function PlannerPageInner() {
       </AnimatePresence>
 
       {/* Modals — root-mounted so they survive tab switches */}
-      {summaryGoal && <GoalSummary goal={summaryGoal} weekStartsOn={weekStartsOn} onClose={() => setGoalSummaryId(null)} onEdit={(goal) => { setGoalSummaryId(null); setGoalEditor(goal); }} />}
-      {goalEditor && <GoalEditor key={goalEditor._id || `${goalEditor.cadence}:${goalEditor.periodStart}`} initial={goalEditor} weekStartsOn={weekStartsOn} onSave={goalStore.save} onDelete={goalStore.remove} onClose={() => setGoalEditor(null)} />}
+      {summaryGoal && <GoalSummary goal={summaryGoal} weekStartsOn={weekStartsOn} projects={projects} milestones={milestones} onClose={() => setGoalSummaryId(null)} onEdit={(goal) => { setGoalSummaryId(null); setGoalEditor(goal); }} />}
+      {goalEditor && <GoalEditor key={goalEditor._id || `${goalEditor.cadence}:${goalEditor.periodStart}`} initial={goalEditor} weekStartsOn={weekStartsOn} projects={projects} onSave={goalStore.save} onDelete={goalStore.remove} onClose={() => setGoalEditor(null)} />}
       {planningReview && <PlanningReviewDialog key={`${planningReview.cadence}:${planningReview.date}`} review={planningReview} store={goalStore} tasks={tasks} weekPlans={weekPlans} projects={projects} weekStartsOn={weekStartsOn} onClose={() => setPlanningReview(null)} onRefresh={() => Promise.all([refreshTasks(), refreshWeekPlans()])} onCalendar={openGoalCalendar} />}
-      <ProjectManageModal
-        open={Boolean(manage)}
-        project={
-          manage
-            ? projects.find((p) => String(p._id) === String(manage.project._id)) ||
-              manage.project
-            : null
-        }
-        milestones={manage ? milestonesByProject.get(String(manage.project._id)) || [] : []}
-        tasks={manage ? tasksByProject.get(String(manage.project._id)) || [] : []}
-        initialTab={manage?.tab || "project"}
-        onClose={() => setManage(null)}
-        actions={{
-          updateProject,
-          deleteProject,
-          createMilestone,
-          updateMilestone,
-          deleteMilestone,
-          reorderMilestones,
-          setTaskMilestone,
-          addStructure,
-        }}
-      />
-
-      <NewProjectModal
-        open={newProjectOpen}
-        onClose={() => setNewProjectOpen(false)}
-        onCreate={async (data) => {
-          const created = await createProject(data);
-          if (data.milestones?.length) openProjectPage(created);
-        }}
-      />
-
-      <SuggestDialog
-        open={Boolean(suggest)}
-        kind={suggest?.kind || "milestones"}
-        project={suggest?.project || null}
-        milestone={suggest?.milestone || null}
-        milestones={milestones}
-        tasks={tasks}
-        onClose={() => setSuggest(null)}
-        onConfirm={(payload) =>
-          suggest?.kind === "tasks"
-            ? addStructure(suggest.project._id, {
-                milestoneId: suggest.milestone?._id || null,
-                tasks: payload.tasks,
-              })
-            : addStructure(suggest.project._id, { milestones: payload.milestones })
-        }
-      />
-
       <AnimatePresence>
         {editingWeekPlan ? (
           <EditWeekModal

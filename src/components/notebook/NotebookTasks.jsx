@@ -99,7 +99,7 @@ export default function NotebookTasks({ onClose }) {
     <div className="h-full flex flex-col min-h-0">
       {error ? <p role="alert" className="mb-2 text-xs text-danger">{error}</p> : null}
       <div className="flex-1 min-h-0">
-        <TasksPanel projects={projects} tasks={tasks} weekPlan={null} onAddTask={addTask} onToggleTask={toggleTask} onDeleteTask={deleteTask} onClose={onClose} />
+        <TasksPanel projects={projects} tasks={tasks} milestones={milestones} weekPlan={null} onAddTask={addTask} onToggleTask={toggleTask} onDeleteTask={deleteTask} onClose={onClose} />
       </div>
     </div>
     </TaskDetailsProvider>

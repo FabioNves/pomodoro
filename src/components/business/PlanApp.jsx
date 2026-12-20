@@ -501,9 +501,10 @@ export default function PlanApp() {
                               const tone = row.critical ? "bg-danger/85" : "bg-primary/70";
                               const source = sourceById.get(row.id);
                               const isTask = source?.source === "task";
-                              const href = isTask
-                                ? `/operations?section=business2&area=${source.areaId || row.business}&task=${row.id}${row.project ? `&project=${row.project}` : ""}`
-                                : `/operations?section=business&b=${source?.businessId || row.business}&phase=${row.phase}&item=${row.id}`;
+                              // A task opens its area; an old checklist item (not moved yet) the areas.
+                              const href = isTask && (source.areaId || row.business)
+                                ? `/operations?section=areas&view=area&area=${source.areaId || row.business}`
+                                : "/operations?section=areas";
                               return (
                                 <div key={row.id} className="relative flex items-center border-b border-edge/60 hover:bg-surface-hover group" style={{ height: ROW }}>
                                   <span

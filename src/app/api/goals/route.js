@@ -1,6 +1,8 @@
 import { requireUser } from "@/lib/sessionAuth";
 import { connectToDB } from "@/lib/db";
 import Goal from "@/models/Goal";
+import Project from "@/models/Project";
+import ProjectMilestone from "@/models/ProjectMilestone";
 import { goalCreateSchema, goalUpdateSchema, idSchema } from "@/lib/goalSchema.mjs";
 import { validateJsonBody, jsonError } from "@/utils/apiValidation";
 import { z } from "zod";
@@ -20,11 +22,15 @@ async function write(req, method) {
     const body = await validateJsonBody(req, method === "POST" ? goalCreateSchema : method === "PATCH" ? goalUpdateSchema : z.object({ id: idSchema }));
     if (!body.ok) return body.response;
     await connectToDB();
+    // A goal's area must be one of the user's own areas.
+    if (body.data.area && !await Project.exists({ _id: body.data.area, user: auth.userId })) return jsonError(400, "Area not found");
     if (method === "POST") return Response.json(await Goal.create({ ...body.data, user: auth.userId }), { status: 201 });
     const { id, ...updates } = body.data;
     const filter = { _id: id, user: auth.userId };
     if (method === "DELETE") {
       if (!await Goal.findOneAndDelete(filter)) return jsonError(404, "Goal not found");
+      // Projects that served it serve no goal now; they are kept.
+      await ProjectMilestone.updateMany({ user: auth.userId, servesGoal: id }, { $set: { servesGoal: null } });
       return Response.json({ success: true });
     }
     const goal = await Goal.findOne(filter);

@@ -15,14 +15,21 @@ const LEGAL = /legal|admin|compliance|contract|tax|licen|insurance|gdpr|privacy|
  * phase and area a new item of that topic is filed under.
  */
 export const TOPICS = [
-  { key: "legal", label: "Legal & admin", add: { phase: "define", area: "Legal & admin" }, match: (item) => LEGAL.test(item.area || "") },
-  { key: "definition", label: "Definition", add: { phase: "define", area: "Business identity" }, match: (item) => item.phase === "define" },
-  { key: "team", label: "Team & HR", add: { phase: "build", area: "Team responsibilities" }, match: (_, module) => module === "hr" },
-  { key: "money", label: "Money", add: { phase: "operate", area: "Finance" }, match: (_, module) => module === "finance" },
-  { key: "customers", label: "Customers & sales", add: { phase: "launch", area: "Customers" }, match: (_, module) => module === "crm" },
-  { key: "growth", label: "Numbers & growth", add: { phase: "improve", area: "Experiments" }, match: (item) => item.phase === "measure" || item.phase === "improve" },
-  { key: "running", label: "Running it", add: { phase: "build", area: "Processes" }, match: () => true },
+  { key: "legal", label: "Legal & admin", fn: "legal", add: { phase: "define", area: "Legal & admin" }, match: (item) => LEGAL.test(item.area || "") },
+  { key: "definition", label: "Definition", fn: "marketing", add: { phase: "define", area: "Business identity" }, match: (item) => item.phase === "define" },
+  { key: "team", label: "Team & HR", fn: "people", add: { phase: "build", area: "Team responsibilities" }, match: (_, module) => module === "hr" },
+  { key: "money", label: "Money", fn: "finance", add: { phase: "operate", area: "Finance" }, match: (_, module) => module === "finance" },
+  { key: "customers", label: "Customers & sales", fn: "sales", add: { phase: "launch", area: "Customers" }, match: (_, module) => module === "crm" },
+  { key: "growth", label: "Numbers & growth", fn: "marketing", add: { phase: "improve", area: "Experiments" }, match: (item) => item.phase === "measure" || item.phase === "improve" },
+  { key: "running", label: "Running it", fn: "operations", add: { phase: "build", area: "Processes" }, match: () => true },
 ];
+
+/**
+ * Topics are being folded into the business functions (functions.js): each
+ * topic names the function its standing work belongs to (`fn`), so an area
+ * connected to a Studio organization reads its standing work by function.
+ */
+export const functionOfTopic = (key) => TOPICS.find((topic) => topic.key === key)?.fn || null;
 
 /** The topic key of a work item. */
 export function topicOf(item) {

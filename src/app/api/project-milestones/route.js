@@ -2,6 +2,8 @@ import { connectToDB } from "@/lib/db";
 import Project from "@/models/Project";
 import ProjectMilestone from "@/models/ProjectMilestone";
 import Task from "@/models/Task";
+import Goal from "@/models/Goal";
+import { FUNCTIONS } from "@/lib/business/functions";
 import { MILESTONE_STATUS_KEYS } from "@/lib/milestones";
 import { z } from "zod";
 import {
@@ -32,6 +34,18 @@ const dateSchema = z.union([
 ]);
 
 const statusSchema = z.enum(MILESTONE_STATUS_KEYS);
+const functionSchema = z.enum(FUNCTIONS.map((f) => f.id)).nullable();
+
+/**
+ * A goal a project may serve: the signed-in user's own (goals need an
+ * account, so an anonymous session can only clear it). Null when fine,
+ * otherwise the error message.
+ */
+async function goalError(goalId, userId) {
+  if (!goalId) return null;
+  if (!userId) return "Sign in to link a goal";
+  return (await Goal.exists({ _id: goalId, user: userId })) ? null : "Goal not found";
+}
 
 const listSchema = z.object({
   projectId: objectIdSchema.optional(),
@@ -44,6 +58,9 @@ const createSchema = z.object({
   status: statusSchema.optional(),
   startDate: dateSchema.optional(),
   endDate: dateSchema.optional(),
+  businessFunction: functionSchema.optional(),
+  servesGoal: objectIdSchema.nullable().optional(),
+  kind: z.enum(["project", "quick"]).optional(),
 });
 
 const patchSchema = z.object({
@@ -54,6 +71,9 @@ const patchSchema = z.object({
   startDate: dateSchema.optional(),
   endDate: dateSchema.optional(),
   order: z.number().int().min(0).optional(),
+  businessFunction: functionSchema.optional(),
+  servesGoal: objectIdSchema.nullable().optional(),
+  kind: z.enum(["project", "quick"]).optional(),
 });
 
 const toDate = (v) => (v ? new Date(v) : null);
@@ -128,10 +148,12 @@ export async function POST(req) {
     if (!ident.ok) return ident.response;
 
     const identQuery = identityQuery(ident.data);
-    const { projectId, name, description, status, startDate, endDate } = body.data;
+    const { projectId, name, description, status, startDate, endDate, businessFunction = null, servesGoal = null, kind = "project" } = body.data;
     const spanError = invalidSpan(startDate, endDate);
     if (spanError) return Response.json({ error: spanError }, { status: 400 });
     await connectToDB();
+    const badGoal = await goalError(servesGoal, ident.data.userId);
+    if (badGoal) return Response.json({ error: badGoal }, { status: 400 });
 
     const project = await Project.findOne({ _id: projectId, ...identQuery }).select({ _id: 1 });
     if (!project) {
@@ -153,6 +175,9 @@ export async function POST(req) {
       startDate: toDate(startDate),
       endDate: toDate(endDate),
       completedAt: status === "completed" ? new Date() : null,
+      businessFunction,
+      servesGoal,
+      kind,
       ...(ident.data.userId
         ? { user: ident.data.userId, isTemporary: false }
         : { sessionId: ident.data.sessionId, isTemporary: true }),
@@ -174,7 +199,7 @@ export async function PATCH(req) {
     if (!ident.ok) return ident.response;
 
     const identQuery = identityQuery(ident.data);
-    const { id, name, description, status, startDate, endDate, order } = body.data;
+    const { id, name, description, status, startDate, endDate, order, businessFunction, servesGoal, kind } = body.data;
     const has = (k) => Object.prototype.hasOwnProperty.call(body.data, k);
     await connectToDB();
 
@@ -188,6 +213,10 @@ export async function PATCH(req) {
       has("endDate") ? endDate : existing.endDate,
     );
     if (spanError) return Response.json({ error: spanError }, { status: 400 });
+    if (has("servesGoal")) {
+      const badGoal = await goalError(servesGoal, ident.data.userId);
+      if (badGoal) return Response.json({ error: badGoal }, { status: 400 });
+    }
 
     const set = {
       ...(name !== undefined ? { name } : {}),
@@ -195,6 +224,9 @@ export async function PATCH(req) {
       ...(has("startDate") ? { startDate: toDate(startDate) } : {}),
       ...(has("endDate") ? { endDate: toDate(endDate) } : {}),
       ...(order !== undefined ? { order } : {}),
+      ...(has("businessFunction") ? { businessFunction } : {}),
+      ...(has("servesGoal") ? { servesGoal } : {}),
+      ...(kind !== undefined ? { kind } : {}),
     };
     if (status !== undefined && status !== existing.status) {
       set.status = status;

@@ -36,6 +36,10 @@ const projectMilestoneSchema = new mongoose.Schema({
   // and the Inbox idea it was planned from.
   goal: { type: String, default: "", maxlength: 1000 },
   kind: { type: String, enum: ["project", "quick"], default: "project" },
+  // The business function that owns this project (an id from
+  // src/lib/business/functions.js) and the goal it serves; both optional.
+  businessFunction: { type: String, default: null },
+  servesGoal: { type: mongoose.Schema.Types.ObjectId, ref: "Goal", default: null },
   idea: { type: String, default: null },
   user: { type: String },
   sessionId: { type: String },

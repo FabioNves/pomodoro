@@ -2,6 +2,7 @@ import { connectToDB } from "@/lib/db";
 import Project from "@/models/Project";
 import Task from "@/models/Task";
 import ProjectMilestone from "@/models/ProjectMilestone";
+import Goal from "@/models/Goal";
 import { z } from "zod";
 import {
   getIdentityHeaders,
@@ -210,6 +211,8 @@ export async function DELETE(req) {
 
     await Task.deleteMany({ project: id, ...identQuery });
     await ProjectMilestone.deleteMany({ project: id, ...identQuery });
+    // The area's goals stay, as personal goals.
+    if (identityValidation.data.userId) await Goal.updateMany({ user: identityValidation.data.userId, area: id }, { $set: { area: null } });
     await Project.deleteOne({ _id: id, ...identQuery });
 
     return Response.json({ ok: true });
