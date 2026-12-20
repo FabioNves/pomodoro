@@ -1,28 +1,34 @@
 "use client";
 
-// The subjects in the notebook column, under the folders. A subject is a
+// The subjects in the notebook column, between Areas and Folders (folded by default). A subject is a
 // topic, not a place: opening one lists every note tagged with it (All notes
-// filtered by the subject), "+" makes a new one on the spot and opens it, and
-// a note dropped on a subject gets the subject without moving. Folders stay
-// for places (areas, and what is really filed).
+// filtered by the subject), its chevron shows those notes right here, "+"
+// makes a new one on the spot and opens it, and a note dropped on a subject
+// gets the subject without moving. Folders stay for places (areas, and what
+// is really filed).
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
+import { sortDocs } from "@/lib/notebook/tree";
 import { DRAG_TYPE } from "@/components/notebook/FolderTree";
 import {
+  FoldSection,
   IconChevronDown,
   IconChevronRight,
   IconEdit,
+  IconNote,
   IconNotePlus,
   IconPlus,
   IconSparkle,
   IconTrash,
   InlineInput,
   PopoverMenu,
+  SectionButton,
   SubjectDot,
 } from "@/components/notebook/notebookUi";
 
 const menuClass = "opacity-0 group-hover:opacity-100 aria-expanded:opacity-100 focus-visible:opacity-100";
-const FOLD_KEY = "notebook:subjects-folded";
+// Folded by default in the column; a new key, so the old "open" choice does not stick.
+const FOLD_KEY = "notebook:fold:side-subjects";
 
 function canDrop(e) {
   return Array.from(e.dataTransfer?.types || []).includes(DRAG_TYPE);
@@ -40,7 +46,9 @@ export default function SubjectList({
   subjects,
   docs,
   activeSubject = null,
+  openDocId = null,
   onOpenSubject,
+  onOpenDoc,
   onAddSubject,
   onRenameSubject,
   onDeleteSubject,
@@ -49,33 +57,25 @@ export default function SubjectList({
   // Set when the reader has AI notes: opens the outline for a subject.
   onPlanSubject = null,
 }) {
-  const [folded, setFolded] = useState(false);
-  useEffect(() => {
-    try {
-      if (localStorage.getItem(FOLD_KEY) === "1") setFolded(true);
-    } catch {
-      /* private mode */
-    }
-  }, []);
   const [adding, setAdding] = useState(false);
   const [renaming, setRenaming] = useState(null);
   const [dropOn, setDropOn] = useState(null);
+  const [expanded, setExpanded] = useState(() => new Set());
 
-  const counts = useMemo(() => {
+  const notesOf = useMemo(() => {
     const out = new Map();
-    for (const d of docs) for (const s of d.subjects || []) out.set(s, (out.get(s) || 0) + 1);
+    for (const d of docs) for (const s of d.subjects || []) out.set(s, [...(out.get(s) || []), d]);
+    for (const [k, list] of out) out.set(k, sortDocs(list, "title"));
     return out;
   }, [docs]);
 
-  const toggleFold = () => {
-    const next = !folded;
-    setFolded(next);
-    try {
-      localStorage.setItem(FOLD_KEY, next ? "1" : "0");
-    } catch {
-      /* private mode */
-    }
-  };
+  const toggle = (name) =>
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(name)) next.delete(name);
+      else next.add(name);
+      return next;
+    });
 
   const add = async (name) => {
     setAdding(false);
@@ -92,62 +92,47 @@ export default function SubjectList({
   };
 
   return (
-    <section>
-      <div className="flex items-center justify-between gap-2 px-2 mb-1">
-        <button
-          type="button"
-          onClick={toggleFold}
-          aria-expanded={!folded}
-          className="inline-flex items-center gap-1 text-xs font-semibold text-fg-muted hover:text-fg transition-colors"
-        >
-          {folded ? <IconChevronRight className="w-3 h-3" /> : <IconChevronDown className="w-3 h-3" />}
-          Subjects
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            if (folded) toggleFold();
-            setAdding(true);
-          }}
-          aria-label="New subject"
-          title="New subject"
-          className="p-1 rounded-md text-fg-subtle hover:text-fg hover:bg-surface-hover transition-colors"
-        >
-          <IconPlus className="w-4 h-4" />
-        </button>
-      </div>
-
-      {folded ? null : (
-        <div className="space-y-0.5">
-          {subjects.map((s) => {
-            const active = activeSubject === s.name;
-            const count = counts.get(s.name) || 0;
-            if (renaming === s.name) {
-              return (
-                <div key={s.name} className="flex items-center gap-2 px-2 py-1">
-                  <SubjectDot color={s.color} />
-                  <InlineInput
-                    value={s.name}
-                    maxLength={40}
-                    className="flex-1 min-w-0"
-                    onCommit={(next) => {
-                      setRenaming(null);
-                      if (next && next !== s.name) onRenameSubject(s.name, next);
-                    }}
-                    onCancel={() => setRenaming(null)}
-                  />
-                </div>
-              );
-            }
+    <FoldSection
+      storageKey={FOLD_KEY}
+      title="Subjects"
+      forceOpen={adding}
+      defaultFolded
+      actions={<SectionButton label="New subject" Icon={IconPlus} onClick={() => setAdding(true)} />}
+    >
+      <div className="space-y-0.5">
+        {subjects.map((s) => {
+          const active = activeSubject === s.name;
+          const notes = notesOf.get(s.name) || [];
+          const isOpen = expanded.has(s.name) && notes.length > 0;
+          if (renaming === s.name) {
             return (
+              <div key={s.name} className="flex items-center gap-2 px-2 py-1">
+                <SubjectDot color={s.color} />
+                <InlineInput
+                  value={s.name}
+                  maxLength={40}
+                  className="flex-1 min-w-0"
+                  onCommit={(next) => {
+                    setRenaming(null);
+                    if (next && next !== s.name) onRenameSubject(s.name, next);
+                  }}
+                  onCancel={() => setRenaming(null)}
+                />
+              </div>
+            );
+          }
+          return (
+            <div key={s.name}>
               <div
-                key={s.name}
                 role="button"
                 tabIndex={0}
                 aria-current={active ? "true" : undefined}
+                aria-expanded={notes.length ? isOpen : undefined}
                 onClick={() => onOpenSubject(s.name)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") onOpenSubject(s.name);
+                  if (e.key === "ArrowRight" && !isOpen && notes.length) toggle(s.name);
+                  if (e.key === "ArrowLeft" && isOpen) toggle(s.name);
                 }}
                 onDragOver={(e) => {
                   if (!canDrop(e)) return;
@@ -159,7 +144,7 @@ export default function SubjectList({
                   if (!e.currentTarget.contains(e.relatedTarget)) setDropOn(null);
                 }}
                 onDrop={(e) => drop(e, s.name)}
-                className={`group flex items-center gap-2 rounded-lg pl-2.5 pr-1 py-1 text-sm cursor-pointer transition-colors ${
+                className={`group flex items-center gap-1 rounded-lg pl-1 pr-1 py-1 text-sm cursor-pointer transition-colors ${
                   dropOn === s.name
                     ? "bg-primary-soft ring-2 ring-focus/40 text-fg"
                     : active
@@ -167,9 +152,25 @@ export default function SubjectList({
                       : "text-fg-muted hover:bg-surface-hover hover:text-fg"
                 }`}
               >
-                <SubjectDot color={s.color} />
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-label={isOpen ? `Hide the notes of ${s.name}` : `Show the notes of ${s.name}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (notes.length) toggle(s.name);
+                  }}
+                  className="p-0.5 rounded text-fg-subtle hover:text-fg"
+                >
+                  {notes.length ? (
+                    isOpen ? <IconChevronDown className="w-3.5 h-3.5" /> : <IconChevronRight className="w-3.5 h-3.5" />
+                  ) : (
+                    <span className="block w-3.5 h-3.5" />
+                  )}
+                </button>
+                <SubjectDot color={s.color} className="w-2.5 h-2.5 mx-0.5" />
                 <span className="flex-1 min-w-0 truncate">{s.name}</span>
-                {count ? <span className="text-[10px] tabular-nums text-fg-subtle group-hover:hidden">{count}</span> : null}
+                {notes.length ? <span className="text-[10px] tabular-nums text-fg-subtle group-hover:hidden">{notes.length}</span> : null}
                 <PopoverMenu
                   label={`Options for ${s.name}`}
                   className={menuClass}
@@ -182,32 +183,50 @@ export default function SubjectList({
                   ]}
                 />
               </div>
-            );
-          })}
-          {adding ? (
-            <div className="flex items-center gap-2 px-2 py-1">
-              <SubjectDot color={null} />
-              <InlineInput
-                value=""
-                placeholder="Subject name"
-                maxLength={40}
-                className="flex-1 min-w-0"
-                onCommit={(name) => (name.trim() ? add(name.trim()) : setAdding(false))}
-                onCancel={() => setAdding(false)}
-              />
+              {isOpen ? (
+                <div role="group" className="space-y-0.5">
+                  {notes.map((d) => (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => onOpenDoc(d.id)}
+                      aria-current={openDocId === d.id ? "true" : undefined}
+                      className={`w-full flex items-center gap-1.5 rounded-lg pl-7 pr-2 py-1 text-left text-sm transition-colors ${
+                        openDocId === d.id ? "bg-primary-soft text-primary font-semibold" : "text-fg-muted hover:bg-surface-hover hover:text-fg"
+                      }`}
+                    >
+                      <IconNote className="w-3.5 h-3.5 shrink-0 text-fg-subtle" />
+                      <span className="truncate">{d.title}</span>
+                    </button>
+                  ))}
+                </div>
+              ) : null}
             </div>
-          ) : null}
-          {!subjects.length && !adding ? (
-            <button
-              type="button"
-              onClick={() => setAdding(true)}
-              className="w-full text-left px-2.5 py-1 text-xs text-fg-subtle hover:text-fg transition-colors"
-            >
-              + Add a subject
-            </button>
-          ) : null}
-        </div>
-      )}
-    </section>
+          );
+        })}
+        {adding ? (
+          <div className="flex items-center gap-2 px-2 py-1">
+            <SubjectDot color={null} />
+            <InlineInput
+              value=""
+              placeholder="Subject name"
+              maxLength={40}
+              className="flex-1 min-w-0"
+              onCommit={(name) => (name.trim() ? add(name.trim()) : setAdding(false))}
+              onCancel={() => setAdding(false)}
+            />
+          </div>
+        ) : null}
+        {!subjects.length && !adding ? (
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            className="w-full text-left px-2.5 py-1 text-xs text-fg-subtle hover:text-fg transition-colors"
+          >
+            + Add a subject
+          </button>
+        ) : null}
+      </div>
+    </FoldSection>
   );
 }

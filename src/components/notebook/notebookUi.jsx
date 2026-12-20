@@ -499,3 +499,99 @@ export function Segmented({ value, options, onChange, size = "sm", label }) {
     </div>
   );
 }
+
+/* ── foldable sections ─────────────────────────────────── */
+
+/** Folded or not, remembered per device under `key` ("1" folded, "0" open). */
+export function useFolded(key, initial = false) {
+  const [folded, setFolded] = useState(initial);
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(key);
+      if (saved === "1" || saved === "0") setFolded(saved === "1");
+    } catch {
+      /* private mode */
+    }
+  }, [key]);
+  const set = (next) => {
+    setFolded(next);
+    try {
+      localStorage.setItem(key, next ? "1" : "0");
+    } catch {
+      /* private mode */
+    }
+  };
+  return [folded, set];
+}
+
+const FOLD_TITLE = {
+  side: "text-xs font-semibold text-fg-muted hover:text-fg",
+  main: "text-sm font-semibold text-fg",
+  sub: "text-sm font-medium text-fg-muted hover:text-fg",
+};
+
+/**
+ * A titled block that folds away: chevron + title (+ a lead such as a
+ * subject's dot, and a count), buttons on the right. `side` is the column's
+ * size, `main` a section of the note list, `sub` a group inside one.
+ * `dropProps` makes the whole block a drop target; `storageKey` remembers
+ * the fold per device.
+ */
+export function FoldSection({
+  storageKey,
+  title,
+  lead = null,
+  count = null,
+  actions = null,
+  variant = "side",
+  className = "",
+  dropProps = null,
+  highlight = false,
+  // Shows the contents even while folded (e.g. a "+" that adds inside it).
+  forceOpen = false,
+  // Folded until the reader opens it (remembered from then on).
+  defaultFolded = false,
+  children,
+}) {
+  const [savedFolded, setFolded] = useFolded(storageKey, defaultFolded);
+  const folded = savedFolded && !forceOpen;
+  const Chevron = folded ? IconChevronRight : IconChevronDown;
+  return (
+    <section
+      aria-label={typeof title === "string" ? title : undefined}
+      className={`rounded-lg transition-colors ${highlight ? "bg-primary-soft/40 ring-2 ring-focus/40" : ""} ${className}`}
+      {...(dropProps || {})}
+    >
+      <div className={`group/fold flex items-center gap-1 ${variant === "side" ? "px-2 mb-1" : variant === "main" ? "mb-2" : "mb-1.5"}`}>
+        <button
+          type="button"
+          onClick={() => setFolded(!folded)}
+          aria-expanded={!folded}
+          className={`flex-1 min-w-0 inline-flex items-center gap-1.5 text-left transition-colors ${FOLD_TITLE[variant] || FOLD_TITLE.side}`}
+        >
+          <Chevron className={variant === "side" ? "w-3 h-3 shrink-0" : "w-3.5 h-3.5 shrink-0 text-fg-subtle"} />
+          {lead}
+          <span className="truncate">{title}</span>
+          {count ? <span className="shrink-0 text-[11px] font-normal tabular-nums text-fg-subtle">{count}</span> : null}
+        </button>
+        {actions ? <div className="flex items-center gap-0.5 shrink-0">{actions}</div> : null}
+      </div>
+      {folded ? null : children}
+    </section>
+  );
+}
+
+/** A small icon button for a section header. */
+export function SectionButton({ label, Icon, onClick }) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      onClick={onClick}
+      className="p-1 rounded-md text-fg-subtle hover:text-fg hover:bg-surface-hover transition-colors"
+    >
+      <Icon className="w-4 h-4" />
+    </button>
+  );
+}

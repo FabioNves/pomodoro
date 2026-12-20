@@ -1,7 +1,8 @@
 "use client";
 
-// Folder tree for the sidebar: folders (collapsible, nested) with their
-// notes underneath, top-level notes at the bottom. Rows have a "…" menu
+// Folder tree for the sidebar, in foldable sections: Areas (the folder of
+// each Planner area), Folders (the rest, nested, with their notes) and No
+// folder (top-level notes). Rows have a "…" menu
 // (rename, move, delete, new note/subfolder) and support drag and drop of
 // notes and folders onto folders or the top level.
 
@@ -11,6 +12,7 @@ import MoveDialog from "@/components/notebook/MoveDialog";
 import {
   FolderColorDialog,
   FolderIcon,
+  FoldSection,
   IconChevronDown,
   IconChevronRight,
   IconEdit,
@@ -23,6 +25,7 @@ import {
   IconTrash,
   InlineInput,
   PopoverMenu,
+  SectionButton,
 } from "@/components/notebook/notebookUi";
 
 // A note or folder being dragged. Also read by SubjectList (a note dropped on
@@ -226,6 +229,8 @@ const FolderTree = forwardRef(function FolderTree(
     onMoveDoc,
     onDeleteDoc,
     onTogglePin,
+    // Drawn between Areas and Folders (the column puts the subjects there).
+    between = null,
   },
   ref,
 ) {
@@ -356,33 +361,62 @@ const FolderTree = forwardRef(function FolderTree(
   };
 
   const rootFolders = folderChildren(folderIndex, null);
+  const areaFolders = rootFolders.filter((f) => f.area);
+  const otherFolders = rootFolders.filter((f) => !f.area);
   const rootDocs = docsIn(null);
+  // "Folders" and "No folder" both take a drop to the top level (a folder
+  // out of its parent, a note out of its folder); Areas do not.
+  const rootDrop = (key) => ({
+    onDragOver: (e) => dragOver(e, key),
+    onDragLeave: (e) => dragLeave(e, key),
+    onDrop: (e) => drop(e, null),
+  });
 
   return (
     <>
-      <div
-        role="tree"
-        aria-label="Folders and notes"
-        onDragOver={(e) => dragOver(e, null)}
-        onDragLeave={(e) => dragLeave(e, null)}
-        onDrop={(e) => drop(e, null)}
-        className={`space-y-0.5 rounded-lg pb-6 transition-colors ${
-          dragOverId === "root" ? "bg-primary-soft/40 ring-2 ring-focus/40" : ""
-        }`}
-      >
-        {rootFolders.map((folder) => (
-          <FolderNode key={folder.id} folder={folder} depth={0} ctx={ctx} />
-        ))}
-        {rootDocs.map((doc) => (
-          <DocRow key={doc.id} doc={doc} depth={-1} ctx={ctx} />
-        ))}
-        {!rootFolders.length && !rootDocs.length ? (
-          <p className="px-2 py-3 text-xs text-fg-subtle">
-            No notes yet. Use the buttons above to add a note or a folder.
-          </p>
+      <div className="space-y-3">
+        {areaFolders.length ? (
+          <FoldSection storageKey="notebook:fold:side-areas" title="Areas">
+            <div role="tree" aria-label="Area folders" className="space-y-0.5">
+              {areaFolders.map((folder) => (
+                <FolderNode key={folder.id} folder={folder} depth={0} ctx={ctx} />
+              ))}
+            </div>
+          </FoldSection>
         ) : null}
-        {folders.length && dragOverId === "root" ? (
-          <p className="px-2 py-1 text-[11px] text-fg-subtle">Drop here to move to the top level</p>
+
+        {between}
+
+        <FoldSection
+          storageKey="notebook:fold:side-folders"
+          title="Folders"
+          dropProps={rootDrop("root-folders")}
+          highlight={dragOverId === "root-folders"}
+          actions={<SectionButton label="New folder" Icon={IconFolderPlus} onClick={() => createFolderIn(null)} />}
+        >
+          <div role="tree" aria-label="Folders" className="space-y-0.5">
+            {otherFolders.map((folder) => (
+              <FolderNode key={folder.id} folder={folder} depth={0} ctx={ctx} />
+            ))}
+            {!otherFolders.length ? <p className="px-2 py-1 text-xs text-fg-subtle">No folders yet</p> : null}
+          </div>
+        </FoldSection>
+
+        {rootDocs.length ? (
+          <FoldSection
+            storageKey="notebook:fold:side-loose"
+            title="No folder"
+            count={rootDocs.length}
+            dropProps={rootDrop("root-loose")}
+            highlight={dragOverId === "root-loose"}
+            actions={<SectionButton label="New note" Icon={IconNotePlus} onClick={() => onCreateDoc(null)} />}
+          >
+            <div role="tree" aria-label="Notes in no folder" className="space-y-0.5">
+              {rootDocs.map((doc) => (
+                <DocRow key={doc.id} doc={doc} depth={-1} ctx={ctx} />
+              ))}
+            </div>
+          </FoldSection>
         ) : null}
       </div>
 

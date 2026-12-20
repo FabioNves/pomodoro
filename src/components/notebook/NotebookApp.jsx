@@ -1,8 +1,10 @@
 "use client";
 
-// The notebook screen: sidebar (views + folder tree) next to either the
-// selected view (Folders, All notes, a saved view, the Brain graph, Quotes,
-// Saved posts, Bookmarks) or the open note. Data comes from /api/notebook/*; the view,
+// The notebook screen: the title row holds the sections (Notes · Saved ·
+// Quotes); in Notes a column (All notes | Brain, search, subjects and
+// folders) sits next to either the selected view (All notes, a folder, a
+// saved view, the Brain graph) or the open note; Saved and Quotes take the
+// whole width. Data comes from /api/notebook/*; the view,
 // folder, note and tab live in the query string so links and reloads keep
 // their place. Quotes, Saved posts and Bookmarks load their own lists, so
 // this screen only tracks how many there are for the sidebar.
@@ -20,7 +22,7 @@ import NotesView from "@/components/notebook/NotesView";
 import BrainView from "@/components/notebook/BrainView";
 import QuotesView from "@/components/notebook/QuotesView";
 import SavedView from "@/components/notebook/SavedView";
-import { NotesModeBar, SectionRail, SectionRow, sectionOf } from "@/components/notebook/NotebookNav";
+import { NotesModeBar, NotesRail, SectionTabs, sectionOf } from "@/components/notebook/NotebookNav";
 import DocumentEditor from "@/components/notebook/DocumentEditor";
 import ViewEditor from "@/components/notebook/ViewEditor";
 import { AiOutlineDialog, useAiNotes } from "@/components/notebook/AiNotes";
@@ -135,6 +137,8 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [columnFolded, setColumnFolded] = useColumnFolded();
+  // The folded rail's search opens the column with the search box open.
+  const [searchFromRail, setSearchFromRail] = useState(false);
   const [openDoc, setOpenDoc] = useState(null);
   const [openLoading, setOpenLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -626,13 +630,9 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
     });
 
   const sidebarProps = {
-    section,
-    onSelectSection: selectSection,
     views: settings.views,
     activeViewKey,
-    counts,
     onSelectView: selectView,
-    onNewView: () => setViewEditor({}),
     onEditView: (view) => setViewEditor({ view }),
     onDeleteView: deleteView,
     folders,
@@ -765,47 +765,46 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
 
   const newNoteButton =
     mode === "quotes" || mode === "saved" ? null : (
-      <ActionButton tone="primary" Icon={IconNotePlus} onClick={newNoteHere} disabled={loading || !!loadError}>
-        New note
+      <ActionButton tone="primary" Icon={IconNotePlus} onClick={newNoteHere} disabled={loading || !!loadError} title="New note" className="shrink-0">
+        <span className="hidden sm:inline">New note</span>
       </ActionButton>
     );
-  // Phones: the sections and the Notes modes sit on the page (no menu to open
-  // first); the folder tree for deep nesting and folder moves is one button away.
-  const phoneNav = docId ? null : (
-    <div className="md:hidden px-3 pt-3 pb-2 border-b border-edge space-y-2 shrink-0">
-      <SectionRow section={section} counts={counts} onSelect={selectSection} search={search} onSearch={sidebarProps.onSearch} />
-      {section === "notes" ? (
-        <NotesModeBar
-          activeViewKey={activeViewKey}
-          views={settings.views}
-          onSelectView={selectView}
-          onNewView={() => setViewEditor({})}
-          onEditView={(view) => setViewEditor({ view })}
-          onDeleteView={deleteView}
-          actions={
-            <>
-              <button
-                type="button"
-                aria-label="Folder tree"
-                title="Folder tree"
-                onClick={() => setSidebarOpen(true)}
-                className="p-1.5 rounded-lg border border-edge text-fg-muted hover:text-fg transition-colors"
-              >
-                <IconFolder className="w-4 h-4" />
-              </button>
-            </>
-          }
-        />
-      ) : null}
+  // Phones: All notes | Brain and the search sit on the page in Notes (no
+  // menu to open first); the column (subjects, folders) is one button away.
+  const phoneNav = docId || section !== "notes" ? null : (
+    <div className="md:hidden px-3 pt-3 pb-2 border-b border-edge shrink-0">
+      <NotesModeBar
+        activeViewKey={activeViewKey}
+        views={settings.views}
+        onSelectView={selectView}
+        onEditView={(view) => setViewEditor({ view })}
+        onDeleteView={deleteView}
+        search={search}
+        onSearch={sidebarProps.onSearch}
+        actions={
+          <button
+            type="button"
+            aria-label="Subjects and folders"
+            title="Subjects and folders"
+            onClick={() => setSidebarOpen(true)}
+            className="shrink-0 h-[30px] w-[30px] grid place-items-center rounded-lg border border-edge text-fg-muted hover:text-fg transition-colors"
+          >
+            <IconFolder className="w-4 h-4" />
+          </button>
+        }
+      />
     </div>
   );
+  const notesColumn = section === "notes";
 
   return (
     <div className={embedded ? "flex flex-col h-full min-h-0" : "w-full max-w-7xl mx-auto px-3 sm:px-4"}>
       {/* Header */}
       {embedded ? (
         <div className="flex items-center gap-2 px-3 sm:px-4 py-2.5 border-b border-edge shrink-0">
-          <h2 className="flex-1 min-w-0 text-base font-semibold text-fg truncate">Notebook</h2>
+          <h2 className="hidden sm:block shrink-0 text-base font-semibold text-fg">Notebook</h2>
+          <SectionTabs compact section={section} counts={counts} onSelect={selectSection} />
+          <div className="flex-1" />
           <TasksToggle open={tasksOpen} onToggle={() => setTasksOpen(!tasksOpen)} />
           {newNoteButton}
           {onExpand ? (
@@ -832,16 +831,12 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
           ) : null}
         </div>
       ) : (
-      <div className="flex items-center justify-between gap-3 mb-3">
-        <div className="min-w-0">
-          <h1 className="text-2xl sm:text-3xl font-bold bg-gradient-to-r from-gradient-start to-gradient-end bg-clip-text text-transparent leading-tight">
-            Notebook
-          </h1>
-          <p className="hidden sm:block text-xs text-fg-muted mt-0.5">
-            Notes with tabs and folders, your saved posts and Instagram bookmarks, and your quotes.
-          </p>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
+      <div className="flex items-center gap-3 sm:gap-5 mb-3">
+        <h1 className="shrink-0 text-xl sm:text-3xl font-bold bg-gradient-to-r from-gradient-start to-gradient-end bg-clip-text text-transparent leading-tight">
+          Notebook
+        </h1>
+        <SectionTabs section={section} counts={counts} onSelect={selectSection} />
+        <div className="flex-1 flex items-center justify-end gap-2 min-w-0">
           <TasksToggle open={tasksOpen} onToggle={() => setTasksOpen(!tasksOpen)} />
           {newNoteButton}
         </div>
@@ -864,13 +859,24 @@ export function NotebookWorkspace({ params, setParams, embedded = false, onExpan
               : "flex bg-surface/70 backdrop-blur-sm rounded-2xl border border-edge shadow-md overflow-hidden h-[calc(100dvh-14rem)] md:h-[calc(100dvh-10rem)] min-h-[520px] transition-colors duration-300"
           }
         >
-          {columnFolded ? (
+          {!notesColumn ? null : columnFolded ? (
             <div className="hidden md:flex w-12 shrink-0 border-r border-edge flex-col min-h-0">
-              <SectionRail section={section} counts={counts} onSelect={selectSection} onExpand={() => setColumnFolded(false)} />
+              <NotesRail
+                activeViewKey={activeViewKey}
+                onSelectView={selectView}
+                onExpand={() => {
+                  setSearchFromRail(false);
+                  setColumnFolded(false);
+                }}
+                onSearch={() => {
+                  setSearchFromRail(true);
+                  setColumnFolded(false);
+                }}
+              />
             </div>
           ) : (
             <div className="hidden md:flex w-64 lg:w-72 shrink-0 border-r border-edge flex-col min-h-0">
-              <NotebookSidebar {...sidebarProps} onCollapse={() => setColumnFolded(true)} />
+              <NotebookSidebar {...sidebarProps} searchStartsOpen={searchFromRail} onCollapse={() => setColumnFolded(true)} />
             </div>
           )}
 

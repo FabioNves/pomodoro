@@ -1,9 +1,9 @@
 "use client";
 
-// Note lists: All notes (the top level: the folders, then every note,
-// filterable by subject), the contents of one folder, a saved view, or search
-// results. Cards in
-// a grid or compact rows, sorted the way the user asked.
+// Note lists: All notes (the top level, in foldable sections like the
+// column: Subjects, a group per subject with notes; Areas; Folders; No
+// folder), one subject, the contents of one folder, a saved view, or search
+// results. Cards in a grid or compact rows, sorted the way the user asked.
 
 import React, { useEffect, useMemo, useState } from "react";
 import { notebookApi } from "@/lib/notebook/client";
@@ -23,6 +23,7 @@ import {
   EmptyState,
   FolderColorDialog,
   FolderIcon,
+  FoldSection,
   IconChevronRight,
   IconEdit,
   IconFolderPlus,
@@ -253,6 +254,100 @@ function FolderCard({ folder, ctx }) {
   );
 }
 
+/** Notes as cards or rows. */
+function NoteList({ notes, layout, ctx }) {
+  return layout === "grid" ? (
+    <div className="grid gap-2 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">
+      {notes.map((doc) => (
+        <NoteCard key={doc.id} doc={doc} ctx={ctx} />
+      ))}
+    </div>
+  ) : (
+    <div className="space-y-1.5">
+      {notes.map((doc) => (
+        <NoteRow key={doc.id} doc={doc} ctx={ctx} />
+      ))}
+    </div>
+  );
+}
+
+function FolderGrid({ folders, ctx }) {
+  return (
+    <div className="grid gap-1.5 grid-cols-2 sm:grid-cols-3 xl:grid-cols-4">
+      {folders.map((folder) => (
+        <FolderCard key={folder.id} folder={folder} ctx={ctx} />
+      ))}
+    </div>
+  );
+}
+
+/**
+ * The top of All notes, the same sections as the column: every subject that
+ * has notes as its own foldable group (a note with two subjects is in both),
+ * the area folders, the other folders and the notes in no folder.
+ */
+function RootSections({ docs, folderIndex, subjects, sort, layout, ctx, onSubjectFilter, onCreateDoc, onPlanSubject }) {
+  const groups = subjects
+    .map((s) => ({ subject: s, notes: sortDocs(docs.filter((d) => d.subjects.includes(s.name)), sort) }))
+    .filter((g) => g.notes.length);
+  const rootFolders = folderChildren(folderIndex, null);
+  const areaFolders = rootFolders.filter((f) => f.area);
+  const otherFolders = rootFolders.filter((f) => !f.area);
+  const loose = sortDocs(docs.filter((d) => !d.folder), sort);
+  const sectionClass = "pt-3 first:pt-0 border-t border-edge first:border-t-0";
+
+  return (
+    <div className="space-y-3">
+      {groups.length ? (
+        <FoldSection variant="main" storageKey="notebook:fold:main-subjects" title="Subjects" count={groups.length} className={sectionClass}>
+          <div className="space-y-3 pl-1">
+            {groups.map(({ subject, notes }) => (
+              <FoldSection
+                key={subject.name}
+                variant="sub"
+                storageKey={`notebook:fold:subject:${subject.name}`}
+                title={subject.name}
+                lead={<SubjectDot color={subject.color} className="w-2.5 h-2.5 shrink-0" />}
+                count={notes.length}
+                actions={
+                  <PopoverMenu
+                    label={`Options for ${subject.name}`}
+                    items={[
+                      { label: "Open subject", Icon: IconChevronRight, onClick: () => onSubjectFilter(subject.name) },
+                      { label: "New note here", Icon: IconNotePlus, onClick: () => onCreateDoc(null, [subject.name]) },
+                      onPlanSubject ? { label: "Plan with AI…", Icon: IconSparkle, onClick: () => onPlanSubject(subject.name) } : null,
+                    ]}
+                  />
+                }
+              >
+                <NoteList notes={notes} layout={layout} ctx={ctx} />
+              </FoldSection>
+            ))}
+          </div>
+        </FoldSection>
+      ) : null}
+
+      {areaFolders.length ? (
+        <FoldSection variant="main" storageKey="notebook:fold:main-areas" title="Areas" count={areaFolders.length} className={sectionClass}>
+          <FolderGrid folders={areaFolders} ctx={ctx} />
+        </FoldSection>
+      ) : null}
+
+      {otherFolders.length ? (
+        <FoldSection variant="main" storageKey="notebook:fold:main-folders" title="Folders" count={otherFolders.length} className={sectionClass}>
+          <FolderGrid folders={otherFolders} ctx={ctx} />
+        </FoldSection>
+      ) : null}
+
+      {loose.length ? (
+        <FoldSection variant="main" storageKey="notebook:fold:main-loose" title="No folder" count={loose.length} className={sectionClass}>
+          <NoteList notes={loose} layout={layout} ctx={ctx} />
+        </FoldSection>
+      ) : null}
+    </div>
+  );
+}
+
 function describeView(view, folderIndex) {
   const parts = [];
   if (view.folder) {
@@ -352,13 +447,12 @@ export default function NotesView({
     }
     if (atRoot) {
       const filtered = subjectFilter ? docs.filter((d) => d.subjects.includes(subjectFilter)) : docs;
-      const children = subjectFilter ? [] : folderChildren(folderIndex, null);
       return {
         title: subjectFilter || "All notes",
         subtitle: subjectFilter ? `${count(filtered.length)} with this subject` : count(filtered.length),
         list: sortDocs(filtered, sort),
         snippets,
-        subfolders: children,
+        subfolders: [],
         showFolder: true,
       };
     }
@@ -423,6 +517,8 @@ export default function NotesView({
 
   const breadcrumb = mode === "folders" && !searching ? folderPath(folderIndex, folderId) : [];
   const HeaderIcon = searching ? IconSearch : mode === "custom" ? IconViews : IconNote;
+  // All notes itself (no subject, no search): the sections.
+  const grouped = atRoot && !subjectFilter && !searching;
   const canAddFolder = (mode === "folders" || atRoot) && !searching && !subjectFilter;
 
   return (
@@ -501,7 +597,7 @@ export default function NotesView({
           </ActionButton>
         </div>
 
-        {atRoot && !searching && settings.subjects.length ? (
+        {atRoot && subjectFilter && !searching && settings.subjects.length ? (
           <div className="flex items-center gap-1.5 overflow-x-auto [scrollbar-width:none] -mx-0.5 px-0.5">
             <button
               type="button"
@@ -537,29 +633,25 @@ export default function NotesView({
 
         {subfolders.length ? (
           <section aria-label="Folders">
-            <div className="grid gap-1.5 grid-cols-2 sm:grid-cols-3 xl:grid-cols-4">
-              {subfolders.map((folder) => (
-                <FolderCard key={folder.id} folder={folder} ctx={ctx} />
-              ))}
-            </div>
+            <FolderGrid folders={subfolders} ctx={ctx} />
           </section>
         ) : null}
 
-        {list.length ? (
+        {grouped && (list.length || folders.length) ? (
+          <RootSections
+            docs={docs}
+            folderIndex={folderIndex}
+            subjects={settings.subjects}
+            sort={sort}
+            layout={layout}
+            ctx={ctx}
+            onSubjectFilter={onSubjectFilter}
+            onCreateDoc={onCreateDoc}
+            onPlanSubject={onPlanSubject}
+          />
+        ) : list.length ? (
           <section aria-label="Notes">
-            {layout === "grid" ? (
-              <div className="grid gap-2 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">
-                {list.map((doc) => (
-                  <NoteCard key={doc.id} doc={doc} ctx={ctx} />
-                ))}
-              </div>
-            ) : (
-              <div className="space-y-1.5">
-                {list.map((doc) => (
-                  <NoteRow key={doc.id} doc={doc} ctx={ctx} />
-                ))}
-              </div>
-            )}
+            <NoteList notes={list} layout={layout} ctx={ctx} />
           </section>
         ) : (
           <EmptyState
