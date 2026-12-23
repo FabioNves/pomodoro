@@ -2,12 +2,11 @@
 
 // Operations: the running side of things, as sections in a sidebar like the
 // planner's. Areas (the default) is every area with its projects, goals and
-// tasks (src/components/areas/AreasApp: ?view=overview|area, ?area=); it
+// tasks (src/components/areas/AreasApp: ?view=overview|plan|area, ?area=); it
 // was the planner's Areas tab, and it replaced the Business and Business v2
-// sections (their links are sent to it: RETIRED). Inbox the ideas waiting to
-// be planned, put off or dropped, with the work-in-progress limits; Plan all
-// open work on one Gantt chart with the critical path (both admin only);
-// Personal Budget the monthly money view (src/components/budget). The open
+// sections and the Inbox, whose ideas are now in each area (their links are
+// sent to it: RETIRED). The Plan (all open work on one chart) is one of its
+// views too. Personal Budget the monthly money view (src/components/budget). The open
 // section is ?section= (absent means DEFAULT_SECTION); each section keeps the
 // rest of the query for itself: Areas ?view= / ?area=, the budget ?view= /
 // ?month= / ?year=.
@@ -17,22 +16,21 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { jwtDecode } from "jwt-decode";
 import Navbar from "@/components/Navbar";
 import AreasApp from "@/components/areas/AreasApp";
-import InboxApp from "@/components/business/InboxApp";
-import PlanApp from "@/components/business/PlanApp";
+import { SUBNAV_SLOT } from "@/components/areas/AreasNav";
+import { IconArea, IconBudget } from "@/components/areas/AreaIcons";
 import BudgetApp from "@/components/budget/BudgetApp";
 import { LockedScreen } from "@/components/access/Gate";
 import { useAccess } from "@/lib/access/client";
 import BrandLoader from "@/components/brand/BrandLoader";
 
 const SECTIONS = [
-  { key: "areas", label: "Areas", hint: "Areas, their projects, goals and tasks", feature: "planner" },
-  { key: "inbox", label: "Inbox", hint: "New ideas, decided once a week", feature: "business" },
-  { key: "plan", label: "Plan", hint: "All open work on one timeline, with the critical path", feature: "business" },
-  { key: "budget", label: "Personal Budget", short: "Budget", hint: "Income, expenses and investments", feature: "budget" },
+  { key: "areas", Icon: IconArea, label: "Areas", hint: "Areas, their projects, goals and tasks", feature: "planner" },
+  { key: "budget", Icon: IconBudget, label: "Personal Budget", short: "Budget", hint: "Income, expenses and investments", feature: "budget" },
 ];
 const DEFAULT_SECTION = "areas";
 // Retired sections: their links open Areas (Business v2's ?area= the area page).
-const RETIRED = new Set(["business", "business2"]);
+// The Inbox's ideas are in each area now, and the Plan is a view of Areas.
+const RETIRED = new Set(["business", "business2", "inbox", "plan"]);
 
 function OperationsInner({ user, onLogout }) {
   const router = useRouter();
@@ -43,6 +41,10 @@ function OperationsInner({ user, onLogout }) {
   const sectionParam = searchParams.get("section");
   useEffect(() => {
     if (!RETIRED.has(sectionParam)) return;
+    if (sectionParam === "plan") {
+      router.replace("/operations?section=areas");
+      return;
+    }
     const area = sectionParam === "business2" ? searchParams.get("area") : null;
     router.replace(`/operations?section=areas${area ? `&view=area&area=${encodeURIComponent(area)}` : ""}`);
   }, [sectionParam, searchParams, router]);
@@ -66,21 +68,25 @@ function OperationsInner({ user, onLogout }) {
       {sections.map((s) => {
         const isActive = active?.key === s.key;
         return (
-          <button
-            key={s.key}
-            type="button"
-            onClick={() => setSection(s.key)}
-            title={s.hint}
-            aria-current={isActive ? "page" : undefined}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
-              isActive
-                ? "bg-primary-soft text-primary"
-                : "text-fg-muted hover:bg-surface-hover hover:text-fg"
-            }`}
-          >
-            {s.label}
-            {isActive ? <span className="w-1.5 h-1.5 rounded-full bg-primary" /> : null}
-          </button>
+          <React.Fragment key={s.key}>
+            <button
+              type="button"
+              onClick={() => setSection(s.key)}
+              title={s.hint}
+              aria-current={isActive ? "page" : undefined}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors ${
+                isActive
+                  ? "bg-primary-soft text-primary"
+                  : "text-fg-muted hover:bg-surface-hover hover:text-fg"
+              }`}
+            >
+              <s.Icon className="w-[18px] h-[18px] shrink-0" />
+              <span className="flex-1 text-left">{s.label}</span>
+              {isActive ? <span className="w-1.5 h-1.5 rounded-full bg-primary" /> : null}
+            </button>
+            {/* Areas can put its own views here (AreasNav, SUBNAV_SLOT). */}
+            {isActive && s.key === "areas" ? <div id={SUBNAV_SLOT} /> : null}
+          </React.Fragment>
         );
       })}
     </nav>
@@ -90,14 +96,6 @@ function OperationsInner({ user, onLogout }) {
     active?.key === "areas" ? (
       <LockedScreen feature="planner" title="Areas" description="Areas, their projects, goals and tasks.">
         <AreasApp />
-      </LockedScreen>
-    ) : active?.key === "plan" ? (
-      <LockedScreen feature="business" title="Plan" description="All open work on one timeline, with the critical path.">
-        <PlanApp />
-      </LockedScreen>
-    ) : active?.key === "inbox" ? (
-      <LockedScreen feature="business" title="Inbox" description="New ideas wait here and are decided once a week.">
-        <InboxApp />
       </LockedScreen>
     ) : (
       <LockedScreen
@@ -126,10 +124,11 @@ function OperationsInner({ user, onLogout }) {
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => setSection(s.key)}
-                className={`flex-1 shrink-0 whitespace-nowrap px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                className={`flex-1 shrink-0 inline-flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-1.5 rounded-lg text-sm font-medium transition-colors ${
                   isActive ? "bg-primary-soft text-primary" : "text-fg-muted hover:bg-surface-hover"
                 }`}
               >
+                <s.Icon className="w-4 h-4 shrink-0" />
                 {s.short || s.label}
               </button>
             );

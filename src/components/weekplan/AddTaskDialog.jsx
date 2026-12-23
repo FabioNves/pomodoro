@@ -15,6 +15,8 @@ import { MicroLabel } from "@/components/timer/TimerPopover";
 import ModalShell from "@/components/planner/ModalShell";
 import { formatMinutes, minutesToTime } from "./WeekPlanShared";
 import { describeRoutineSchedule } from "@/lib/routineSchedule";
+import { textOfSwatch } from "@/lib/projectColors";
+import { IconArea } from "@/components/areas/AreaIcons";
 
 /* ── data ──────────────────────────────────────────────── */
 
@@ -182,7 +184,7 @@ function AddTaskDialog({ data, onCreateTimeBlock, when, initialStartMinute, init
           on ? "bg-primary-soft text-fg font-semibold" : "text-fg-muted hover:bg-surface-hover hover:text-fg"
         }`}
       >
-        {colorClass ? <span className={`w-2 h-2 rounded-full shrink-0 ${colorClass}`} aria-hidden="true" /> : null}
+        {colorClass ? <IconArea className={`w-3.5 h-3.5 shrink-0 ${textOfSwatch(colorClass)}`} /> : null}
         <span className="flex-1 min-w-0 truncate">{label}</span>
         <span className="hidden sm:inline text-[11px] tabular-nums text-fg-subtle">{count}</span>
       </button>
@@ -269,7 +271,11 @@ function AddTaskDialog({ data, onCreateTimeBlock, when, initialStartMinute, init
               <div>
                 <MicroLabel className="mb-1.5">Project</MicroLabel>
                 <p className="flex items-center gap-2 text-sm text-fg">
-                  <span className={`w-2 h-2 rounded-full ${realProject ? nameOf(realProject)?.colorClass : "bg-edge-strong"}`} aria-hidden="true" />
+                  {realProject ? (
+                    <IconArea className={`w-3.5 h-3.5 shrink-0 ${textOfSwatch(nameOf(realProject)?.colorClass)}`} />
+                  ) : (
+                    <span className="w-2 h-2 rounded-full bg-edge-strong" aria-hidden="true" />
+                  )}
                   {realProject ? nameOf(realProject)?.name : "No project"}
                   <span className="text-xs text-fg-subtle sm:hidden">· pick one above</span>
                   <span className="text-xs text-fg-subtle hidden sm:inline">· pick one on the left</span>

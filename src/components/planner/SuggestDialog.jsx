@@ -1,6 +1,7 @@
 "use client";
 
-// "Suggest milestones" / "Suggest tasks" flow: ask what the user wants to
+// "Suggest projects" (kind "milestones": an area's projects are
+// ProjectMilestones) / "Suggest tasks" flow: ask what the user wants to
 // accomplish, call the AI route, then let them review (select, edit,
 // reorder, add, remove) before anything is created. Nothing is saved until
 // onConfirm receives the kept items.
@@ -125,7 +126,7 @@ export default function SuggestDialog({
     }
   };
 
-  const title = kind === "tasks" ? "Suggest tasks" : "Suggest milestones";
+  const title = kind === "tasks" ? "Suggest tasks" : "Suggest projects";
   const subtitle =
     kind === "tasks" && milestone
       ? `${project?.name || ""} · ${milestone.name}`
@@ -150,7 +151,7 @@ export default function SuggestDialog({
         >
           {saving
             ? "Adding…"
-            : `Add ${selectedCount} ${kind === "tasks" ? "task" : "milestone"}${
+            : `Add ${selectedCount} ${kind === "tasks" ? "task" : "project"}${
                 selectedCount === 1 ? "" : "s"
               }`}
         </button>
@@ -187,7 +188,7 @@ export default function SuggestDialog({
     >
       <div className="px-5 py-4 space-y-3">
         {!signedIn ? (
-          <AiUnavailable error="Sign in to use AI suggestions. Templates and manual milestones work without an account." />
+          <AiUnavailable error="Sign in to use AI suggestions. Adding projects yourself works without an account." />
         ) : null}
         {error ? (
           <div className="rounded-xl border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
@@ -199,8 +200,8 @@ export default function SuggestDialog({
           <div className="space-y-2">
             <label className="block text-xs font-medium text-fg-muted">
               {kind === "tasks"
-                ? `What should "${milestone?.name || "this milestone"}" achieve?`
-                : "What do you want to accomplish with this project?"}
+                ? `What should "${milestone?.name || "this project"}" achieve?`
+                : "What do you want to accomplish in this area?"}
             </label>
             <textarea
               value={goal}
@@ -216,7 +217,7 @@ export default function SuggestDialog({
             />
             <p className="text-xs text-fg-subtle">
               {kind === "tasks"
-                ? "The AI already knows the project and its other milestones."
+                ? "The AI already knows the area and its other projects."
                 : "A short description is enough. You will review every suggestion before it is added."}
             </p>
           </div>
@@ -225,7 +226,7 @@ export default function SuggestDialog({
         {step === "loading" ? (
           <div className="flex flex-col items-center justify-center py-10 gap-3 text-fg-muted">
             <IconSparkle className="w-6 h-6 animate-pulse text-primary" />
-            <div className="text-sm">Thinking about {kind === "tasks" ? "the tasks" : "the milestones"}…</div>
+            <div className="text-sm">Thinking about {kind === "tasks" ? "the tasks" : "the projects"}…</div>
           </div>
         ) : null}
 

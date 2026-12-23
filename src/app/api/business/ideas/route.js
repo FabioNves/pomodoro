@@ -23,12 +23,13 @@ import {
   underWayFor,
 } from "@/lib/business/server";
 
-// The ideas inbox. Ideas are written down here (or on the Capture page) and
-// decided later: planned into an area as a project (./plan), put off
-// (revisitOn) or dropped. Everything the inbox screen needs comes in one
-// reply: the ideas, the work planned from them (Planner tasks, and classic
-// work items for ideas planned before the move), what is under way now and
-// the areas to plan into (with the business linked to each, if any).
+// Ideas, kept in the Inbox of their area (the area page; useAreaIdeas in
+// src/components/areas). Written down there or on the Capture page and
+// decided later: started as a project of the area (./plan), put off
+// (revisitOn) or dropped. One reply holds the ideas, the work planned from
+// them (Planner tasks, and classic work items for ideas planned before the
+// move: the work-in-progress limit counts them), what is under way now and
+// the areas (with the business linked to each, if any).
 //
 // GET → { ideas, items: [{ id, idea, title, status, estimate, source }],
 //         inProgress: [{ id, title, kind }], areas: [{ id, name, business }],
@@ -106,7 +107,7 @@ export async function GET(req) {
   });
 }
 
-// POST /api/business/ideas  { title, notes?, business?, area?, tasks?, source? }
+// POST /api/business/ideas  { title, notes?, business?, area?, tasks?, revisitOn?, source? }
 // `area` (a Planner project id) also sets `business` to the area's linked business.
 export async function POST(req) {
   const auth = await requireUser(req, SIGN_IN);
@@ -119,6 +120,7 @@ export async function POST(req) {
       business: objectId.nullable().optional(),
       area: objectId.nullable().optional(),
       tasks: ideaTasksInput.optional(),
+      revisitOn: dateText.nullable().optional(),
       source: z.enum(["inbox", "capture"]).optional(),
     }),
   );
@@ -126,7 +128,7 @@ export async function POST(req) {
 
   return run("POST idea", async () => {
     await connectToDB();
-    const { title, notes = "", business = null, area = null, tasks = [], source = "inbox" } = body.data;
+    const { title, notes = "", business = null, area = null, tasks = [], revisitOn = null, source = "inbox" } = body.data;
     const count = await BusinessIdea.countDocuments({ user: auth.userId, status: "inbox" });
     if (count >= LIMITS.ideas) throw apiError(400, `The inbox holds up to ${LIMITS.ideas} ideas. Decide a few first.`);
     if (business) await assertBusiness(auth.userId, business);
@@ -136,6 +138,7 @@ export async function POST(req) {
       notes,
       business,
       tasks: cleanTaskOrder(tasks),
+      revisitOn,
       source,
     });
     if (area) await setArea(auth.userId, idea, area);

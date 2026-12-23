@@ -76,7 +76,41 @@ export const goalsOfArea = (goals, areaId) => (goals || []).filter((g) => sameId
 export const projectsServing = (goal, projects) => (projects || []).filter((p) => sameId(p.servesGoal, goal?._id));
 export function goalProgress(goal, projects) {
   const serving = projectsServing(goal, projects);
-  if (!serving.length) return { manual: true, total: 0, done: 0, percent: goal?.completed ? 100 : 0 };
+  const measure = measureProgress(goal);
   const done = serving.filter((p) => p.status === "completed").length;
+  // A goal with a number to reach (Goal.measure) is as far along as that number; its projects still show.
+  if (measure) return { manual: false, total: serving.length, done, percent: measure.percent, measure };
+  if (!serving.length) return { manual: true, total: 0, done: 0, percent: goal?.completed ? 100 : 0 };
   return { manual: false, total: serving.length, done, percent: Math.round((done / serving.length) * 100) };
+}
+
+// A goal's number (Goal.measure): a target and where today's value comes from.
+//   typed   written in by hand (measure.value)
+//   timer   focus hours from the timer in the goal's period: the goal's area only, or all of them
+//   studio  one of the figures of the movez-studio organization linked to the goal's area
+//           (header figures such as "Paying users" or website visits, or Studio's own counts)
+// The server works out timer and studio values when it lists goals (`goal.measured`: { value, error? }).
+export const MEASURE_SOURCES = [
+  { key: "typed", label: "Typed in" },
+  { key: "timer", label: "Timer hours" },
+  { key: "studio", label: "Movez-Studio" },
+];
+/** { value, target, label, percent, error } for a goal with a target, else null. */
+export function measureProgress(goal) {
+  const m = goal?.measure;
+  if (!m || !(Number(m.target) > 0)) return null;
+  const raw = m.source === "typed" ? m.value : goal.measured?.value;
+  const value = raw == null || !Number.isFinite(Number(raw)) ? null : Number(raw);
+  const percent = value == null ? 0 : Math.max(0, Math.min(100, Math.round((value / Number(m.target)) * 100)));
+  return { value, target: Number(m.target), label: m.label || "", percent, error: m.source === "typed" ? "" : goal.measured?.error || "" };
+}
+const compact = (n) => (Math.abs(n) >= 10000 ? new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(n) : new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }).format(n));
+/** "320 / 500 paying users", or "2/3 projects". */
+export function progressText(progress) {
+  if (!progress || progress.manual) return "";
+  if (progress.measure) {
+    const { value, target, label } = progress.measure;
+    return `${value == null ? "–" : compact(value)} / ${compact(target)}${label ? ` ${label}` : ""}`;
+  }
+  return `${progress.done}/${progress.total} projects`;
 }

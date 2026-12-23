@@ -2,54 +2,34 @@
 
 // Area page: a compact header (name, Studio pill, progress, dates), the
 // area's goals in one strip, the Studio organization folded to one line,
-// then one card per project holding its own progress AND its tasks. When
-// the area is connected to a Studio organization and its projects have
-// functions, the cards are grouped by function. Tasks outside a project
-// close the list (their topic files them under a function when grouped).
-// Tasks can be dragged from one card onto another.
+// then the projects with their tasks (AreaSplit: the projects on the left,
+// the one picked on the right) and the area's Inbox of ideas not started
+// yet ("+ Idea" writes one down; Start turns it into a project here). When the area is connected to a Studio
+// organization and its projects have functions, they are grouped by
+// function. Tasks outside a project close the list (their topic files them
+// under a function when grouped). Tasks can be dragged from one project
+// onto another.
 
 import React, { useEffect, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import {
-  AddTaskModal,
-  IconChevron,
-  IconDotsVertical,
-  TaskRow,
-  compareTasksByOrder,
-} from "@/components/planner/TaskRow";
-import {
-  IconFlag,
-  IconSparkle,
-  MilestoneMeta,
-  MilestoneToggle,
-  ProgressBar,
-  StatusPill,
-} from "@/components/planner/MilestoneBits";
+import { IconChevron, IconDotsVertical } from "@/components/planner/TaskRow";
+import { ProgressBar } from "@/components/planner/MilestoneBits";
 import { getProjectColorMeta } from "@/lib/projectColors";
-import { Locked } from "@/components/access/Gate";
+import { LIMITS } from "@/lib/business/phases";
 import { HelpTip } from "@/components/business/IdeaTasks";
 import { StudioIcon, StudioPill, useStudioOrgs } from "@/components/planner/StudioAreaLink";
 import { ProjectStepsDialog } from "@/components/planner/ProjectSteps";
-import {
-  FunctionChip,
-  GoalChip,
-  IconFunction,
-  IconTarget,
-  areaFunctions,
-  orgOfArea,
-} from "@/components/planner/ProjectLinks";
-import { FUNCTIONS, functionName, functionsOf } from "@/lib/business/functions";
+import AreaSplit from "@/components/planner/area/AreaSplit";
+import { groupAreaTasks, studioWorkOf } from "@/components/planner/area/AreaParts";
+import { IconArea, IconProject, areaText } from "@/components/areas/AreaIcons";
+import ProjectFormModal from "@/components/planner/area/ProjectFormModal";
+import IdeaModal from "@/components/planner/area/IdeaModal";
+import { FunctionChip, IconTarget, areaFunctions, orgOfArea } from "@/components/planner/ProjectLinks";
+import { FUNCTIONS, functionsOf } from "@/lib/business/functions";
 import { functionOfTopic } from "@/lib/business/topics";
-import { goalProgress, goalsOfArea, compareGoals } from "@/lib/goals.mjs";
-import {
-  compareMilestones,
-  formatDateRange,
-  idOf,
-  milestoneProgress,
-  projectProgress,
-} from "@/lib/milestones";
+import { goalProgress, goalsOfArea, compareGoals, progressText } from "@/lib/goals.mjs";
+import { compareMilestones, formatDateRange, idOf, projectProgress } from "@/lib/milestones";
 
-const TASKS_SHOWN = 6;
 const STUDIO_OPEN_KEY = "pomo.areaStudioOpen";
 
 /** A per-device on/off preference in localStorage. */
@@ -80,7 +60,8 @@ function GoalsStrip({ goals, projects, onOpenGoal, onNewGoal }) {
         Goals
         <HelpTip align="start">
           What this area is working towards. Projects serve a goal, and a goal&apos;s progress comes from the projects
-          serving it. A goal with no project is ticked by hand.
+          serving it, or from its number when it has one (a target like 500 paying users). A goal with neither is
+          ticked by hand.
         </HelpTip>
       </span>
       <div className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto py-0.5 [scrollbar-width:thin]">
@@ -100,7 +81,7 @@ function GoalsStrip({ goals, projects, onOpenGoal, onNewGoal }) {
               <span className="truncate">{goal.outcome}</span>
               {!progress.manual ? (
                 <span className="tabular-nums text-fg-subtle shrink-0">
-                  {progress.done}/{progress.total}
+                  {progress.measure ? progressText({ ...progress, measure: { ...progress.measure, label: "" } }) : `${progress.done}/${progress.total}`}
                 </span>
               ) : goal.completed ? (
                 <span aria-label="Done">✓</span>
@@ -224,243 +205,6 @@ function StudioStrip({ org, open, onToggle }) {
   );
 }
 
-/* ── Project card: progress + its tasks ──────────────── */
-
-function ProjectCard({
-  area,
-  milestone, // null for the tasks outside a project
-  title,
-  tasks,
-  subtasksByParent,
-  milestones,
-  goals,
-  coreFunctions,
-  showFunction = true,
-  handlers,
-  canAdd = true,
-  onAddTask,
-  onSuggestTasks,
-  onToggleComplete,
-  onManage,
-  onOpenGoal,
-  onOpenSteps,
-}) {
-  const done = milestone?.status === "completed";
-  const [open, setOpen] = useState(!done);
-  const [showAll, setShowAll] = useState(false);
-  const [completedOpen, setCompletedOpen] = useState(false);
-  const [dragOver, setDragOver] = useState(false);
-  const active = tasks.filter((t) => !t.completed);
-  const completed = tasks.filter((t) => t.completed);
-  const shown = showAll ? active : active.slice(0, TASKS_SHOWN);
-  const progress = milestone ? milestoneProgress(milestone, tasks) : null;
-  const goal = milestone?.servesGoal ? goals.find((g) => String(g._id) === String(idOf(milestone.servesGoal))) : null;
-  const milestoneId = milestone ? String(milestone._id) : null;
-
-  useEffect(() => {
-    if (done) setOpen(false);
-  }, [done]);
-
-  const row = (t, full = true) => (
-    <TaskRow
-      key={t._id}
-      task={t}
-      subtasks={subtasksByParent.get(String(t._id)) || []}
-      onToggle={handlers.onToggleTask}
-      onCreateSubtask={(parent, text) => handlers.onCreateSubtask(area, parent, text)}
-      onDeleteTask={handlers.onDeleteTask}
-      onRenameTask={handlers.onRenameTask}
-      {...(full
-        ? {
-            onMoveTask: handlers.onMoveTask,
-            onSetScheduledDate: handlers.onSetScheduledDate,
-            onSetDates: handlers.onSetTaskDates,
-            onSetMilestone: handlers.onSetTaskMilestone,
-            milestones,
-            projectId: area._id,
-            scheduledForLater: !!t.scheduledForLater,
-          }
-        : {})}
-    />
-  );
-
-  return (
-    <section
-      className={`rounded-2xl border bg-surface transition-colors ${
-        dragOver ? "border-primary bg-primary-soft/40" : "border-edge"
-      }`}
-      onDragOver={(e) => {
-        if (!canAdd) return;
-        e.preventDefault();
-        e.dataTransfer.dropEffect = "move";
-        if (!dragOver) setDragOver(true);
-      }}
-      onDragLeave={(e) => {
-        if (e.currentTarget.contains(e.relatedTarget)) return;
-        setDragOver(false);
-      }}
-      onDrop={(e) => {
-        if (!canAdd) return;
-        e.preventDefault();
-        setDragOver(false);
-        const draggedId = e.dataTransfer.getData("text/plain");
-        if (!draggedId || draggedId.includes(":")) return;
-        handlers.onDropTask(draggedId, milestoneId);
-      }}
-    >
-      {/* Card head: one line, then chips + progress */}
-      <div className="px-3 pt-2.5 pb-2">
-        <div className="flex items-center gap-2 min-w-0">
-          {milestone ? (
-            <MilestoneToggle completed={done} onToggle={() => onToggleComplete(milestone)} />
-          ) : (
-            <IconFlag className="w-4 h-4 text-fg-subtle shrink-0" />
-          )}
-          <button
-            type="button"
-            onClick={() => setOpen((v) => !v)}
-            aria-expanded={open}
-            className={`flex-1 min-w-0 flex items-center gap-1.5 text-left text-sm font-semibold ${
-              done ? "text-fg-subtle line-through" : "text-fg"
-            }`}
-          >
-            <span className="truncate">{title}</span>
-            <IconChevron open={open} className="w-3.5 h-3.5 text-fg-subtle shrink-0" />
-          </button>
-          {milestone?.kind === "quick" ? (
-            <span className="shrink-0 rounded-full bg-surface-2 border border-edge px-2 py-0.5 text-[11px] font-medium text-fg-muted">Quick job</span>
-          ) : null}
-          {milestone ? <span className="hidden sm:inline-flex"><StatusPill status={milestone.status} /></span> : null}
-          {milestone && onManage ? (
-            <button
-              type="button"
-              className="text-fg-subtle hover:text-fg p-0.5 rounded shrink-0"
-              aria-label={`Options for ${milestone.name}`}
-              onClick={onManage}
-            >
-              <IconDotsVertical className="w-4 h-4" />
-            </button>
-          ) : (
-            <span className="text-[11px] text-fg-subtle shrink-0">
-              {active.length} open{completed.length ? ` · ${completed.length} done` : ""}
-            </span>
-          )}
-        </div>
-        {milestone ? (
-          <>
-            {(showFunction && milestone.businessFunction) || goal ? (
-              <div className="flex flex-wrap items-center gap-1 mt-1.5 min-w-0">
-                {showFunction ? (
-                  <FunctionChip id={milestone.businessFunction} core={coreFunctions.has(milestone.businessFunction)} />
-                ) : null}
-                <GoalChip goal={goal} onClick={onOpenGoal ? () => onOpenGoal(goal) : undefined} />
-              </div>
-            ) : null}
-            <div className="flex items-center gap-2 mt-1.5">
-              <ProgressBar percent={progress.percent} status={milestone.status} className="flex-1" />
-              <span className="text-[10px] text-fg-subtle w-8 text-right tabular-nums">{progress.percent}%</span>
-            </div>
-            <MilestoneMeta milestone={milestone} progress={progress} className="mt-0.5" />
-          </>
-        ) : null}
-      </div>
-
-      <AnimatePresence initial={false}>
-        {open ? (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            className="overflow-hidden"
-          >
-            <div className="border-t border-edge px-1.5 py-1.5">
-              <div className="space-y-0.5">
-                {shown.length ? (
-                  shown.map((t) => row(t))
-                ) : (
-                  <div className="px-3 py-1.5 text-xs text-fg-subtle">
-                    {milestone ? "No open tasks. Drop a task here to move it." : "No open tasks"}
-                  </div>
-                )}
-              </div>
-              {active.length > TASKS_SHOWN ? (
-                <button
-                  type="button"
-                  className="w-full px-3 py-1 text-left text-xs text-fg-muted hover:text-fg"
-                  onClick={() => setShowAll((v) => !v)}
-                >
-                  {showAll ? "Show fewer" : `Show all ${active.length} tasks`}
-                </button>
-              ) : null}
-              <div className="flex items-center gap-3 px-3 pt-1 pb-0.5">
-                {canAdd ? (
-                  <button
-                    type="button"
-                    className="text-xs text-primary hover:text-primary-hover font-medium whitespace-nowrap"
-                    onClick={() => onAddTask(milestone)}
-                  >
-                    + Add a task
-                  </button>
-                ) : null}
-                {milestone ? (
-                  <Locked feature="ai_project_planning">
-                    <button
-                      type="button"
-                      className="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-primary"
-                      onClick={() => onSuggestTasks(milestone)}
-                    >
-                      <IconSparkle className="w-3.5 h-3.5" />
-                      Suggest
-                    </button>
-                  </Locked>
-                ) : null}
-                {milestone && onOpenSteps ? (
-                  <Locked feature="business">
-                    <button
-                      type="button"
-                      className="text-xs font-medium text-fg-muted hover:text-primary whitespace-nowrap"
-                      onClick={() => onOpenSteps(milestone)}
-                    >
-                      <span className="sm:hidden">Steps</span>
-                      <span className="hidden sm:inline">
-                        {milestone.kind === "quick" ? "Plan · Control" : "Plan · Schedule · Control"}
-                      </span>
-                    </button>
-                  </Locked>
-                ) : null}
-                <span className="flex-1" />
-                {completed.length ? (
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-fg"
-                    onClick={() => setCompletedOpen((v) => !v)}
-                    aria-expanded={completedOpen}
-                  >
-                    {completed.length} done
-                    <IconChevron open={completedOpen} className="w-3 h-3" />
-                  </button>
-                ) : null}
-              </div>
-              <AnimatePresence initial={false}>
-                {completedOpen && completed.length ? (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={{ opacity: 0, height: 0 }}
-                    className="overflow-hidden"
-                  >
-                    {completed.map((t) => row(t, false))}
-                  </motion.div>
-                ) : null}
-              </AnimatePresence>
-            </div>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
-    </section>
-  );
-}
-
 /* ── Page ────────────────────────────────────────────── */
 
 export default function ProjectPageView({
@@ -475,6 +219,13 @@ export default function ProjectPageView({
   onSuggestMilestones,
   onSuggestTasks,
   onAddTask,
+  onCreateMilestone,
+  ideas = [], // this area's ideas not started yet
+  ideaActions = null, // useAreaIdeas(), or null without the ideas feature
+  startIdea = null, // an idea saved with "Start project" on the overview: opens its form
+  onStartIdeaOpened,
+  planDates = null, // usePlanDates(): when each project is likely done
+  onOpenPlan,
   onUpdateMilestone,
   onUpdateProject,
   onStudioChange,
@@ -485,35 +236,27 @@ export default function ProjectPageView({
   const studio = useStudioOrgs();
   const [stepsFor, setStepsFor] = useState(null); // milestone id
   const [studioOpen, setStudioOpen] = useDevicePref(STUDIO_OPEN_KEY, false);
-  const [addTarget, setAddTarget] = useState(null); // { milestone } | null
-  const [newTitle, setNewTitle] = useState("");
-  const [newDate, setNewDate] = useState("");
+  const [picked, setPicked] = useState(null); // the project on the right
+  // The project form: { milestone } | { idea, tasks, kind }. An idea started from
+  // the "+ Idea" window was asked for as a project; when no more projects
+  // fit at the moment it opens as a quick job, and says why.
+  const startForm = (idea) => ({ idea, tasks: idea.tasks, kind: ideaActions?.full ? "quick" : "project" });
+  const [form, setForm] = useState(() =>
+    startIdea && project && String(startIdea.area) === String(project._id) ? startForm(startIdea) : null,
+  );
+  useEffect(() => {
+    if (startIdea && project) onStartIdeaOpened?.();
+    // Once per area page: the form above already holds the idea.
+  }, []);
+  const [ideaOpen, setIdeaOpen] = useState(false); // "+ Idea"
 
   const sortedMilestones = useMemo(() => [...milestones].sort(compareMilestones), [milestones]);
 
-  const { groups, subtasksByParent } = useMemo(() => {
-    const children = new Map();
-    for (const t of tasks) {
-      if (!t.parentTask) continue;
-      const key = idOf(t.parentTask);
-      const list = children.get(key) || [];
-      list.push(t);
-      children.set(key, list);
-    }
-    for (const [k, list] of children.entries()) children.set(k, [...list].sort(compareTasksByOrder));
-    const known = new Set(milestones.map((m) => String(m._id)));
-    const byMilestone = new Map();
-    for (const t of tasks) {
-      if (t.parentTask) continue;
-      const id = idOf(t.milestone);
-      const key = id && known.has(id) ? id : "";
-      const list = byMilestone.get(key) || [];
-      list.push(t);
-      byMilestone.set(key, list);
-    }
-    for (const [k, list] of byMilestone.entries()) byMilestone.set(k, [...list].sort(compareTasksByOrder));
-    return { groups: byMilestone, subtasksByParent: children };
-  }, [tasks, milestones]);
+  const { groups, subtasksByParent } = useMemo(() => groupAreaTasks(tasks, milestones), [tasks, milestones]);
+
+  // Studio work tied to each project (movez-studio status feed → orgs[].linked), by project id.
+  // Before the early return below: hooks must run on every render.
+  const studioWork = useMemo(() => studioWorkOf(project ? orgOfArea(project, studio) : null), [project, studio]);
 
   if (!project) {
     return (
@@ -532,7 +275,7 @@ export default function ProjectPageView({
                     className={`text-left rounded-xl border bg-surface hover:bg-surface-hover px-3 py-2.5 ${color.borderClass}`}
                   >
                     <div className="flex items-center gap-2">
-                      <span className={`w-2.5 h-2.5 rounded-full ${color.swatchClass}`} />
+                      <IconArea className={`w-4 h-4 shrink-0 ${areaText(p.headerColor)}`} />
                       <span className="font-semibold text-fg truncate">{p.name}</span>
                     </div>
                     {p.description ? (
@@ -581,24 +324,52 @@ export default function ProjectPageView({
     sections.push({ key: "all", fn: null, milestones: sortedMilestones, ongoing: outside, outside: true });
   }
 
-  const startAdd = (milestone) => {
-    setNewTitle("");
-    setNewDate("");
-    setAddTarget({ milestone });
-  };
-  const cardProps = {
+  // What AreaSplit draws (see AreaParts).
+  const page = {
     area: project,
-    subtasksByParent,
+    byFunction,
     milestones: sortedMilestones,
-    goals,
+    subtasksByParent,
+    studioWork,
     coreFunctions,
-    showFunction: !byFunction,
+    goalOf: (m) => (m.servesGoal ? goals.find((g) => String(g._id) === String(idOf(m.servesGoal))) || null : null),
     handlers,
-    onAddTask: startAdd,
+    onQuickAdd: (milestone, title) => onAddTask(project, title, null, milestone?._id || null),
+    onSetStatus: (milestone, status) => onUpdateMilestone(milestone, { status }),
+    onToggleComplete: (ms) => onUpdateMilestone(ms, { status: ms.status === "completed" ? "active" : "completed" }),
+    onEditProject: (milestone) => setForm({ milestone }),
+    onNewProject: () => setForm({ milestone: null }),
+    ideas: ideaActions ? ideas : [],
+    ideasFull: Boolean(ideaActions?.full),
+    ideaActions: ideaActions
+      ? {
+          save: ideaActions.save,
+          remove: ideaActions.remove,
+          onStart: (idea, ideaTasks, kind) => setForm({ idea, tasks: ideaTasks, kind }),
+        }
+      : null,
+    onManageAll: () => onManage?.("milestones"),
     onSuggestTasks,
+    likelyOf: (m) => planDates?.get(String(m._id)) || null,
+    onOpenPlan,
     onOpenGoal,
     onOpenSteps: (m) => setStepsFor(String(m._id)),
-    onToggleComplete: (ms) => onUpdateMilestone(ms, { status: ms.status === "completed" ? "active" : "completed" }),
+    sections: sections.map((section) => {
+      const items = section.milestones.map((m) => ({
+        key: String(m._id),
+        milestone: m,
+        title: m.name,
+        tasks: groups.get(String(m._id)) || [],
+        canAdd: true,
+      }));
+      if (section.fn && section.ongoing.length) {
+        items.push({ key: `ongoing-${section.fn}`, milestone: null, title: "Ongoing work", tasks: section.ongoing, canAdd: false });
+      }
+      if (section.outside) {
+        items.push({ key: "outside", milestone: null, title: "Outside a project", tasks: section.ongoing, canAdd: true });
+      }
+      return { key: section.key, fn: section.fn, items };
+    }),
   };
   const pill = (
     <StudioPill project={project} projects={projects} studio={studio} onUpdateProject={onUpdateProject} onMerged={onStudioChange} />
@@ -606,12 +377,13 @@ export default function ProjectPageView({
 
   return (
     <div className="h-full overflow-y-auto">
-      <div className="max-w-6xl mx-auto p-3 sm:p-4 md:p-6 space-y-4">
+      <div className="max-w-7xl mx-auto p-3 sm:p-4 md:p-6 space-y-4">
         {/* Area header */}
         <header className={`rounded-2xl border ${color.borderClass} bg-surface overflow-hidden`}>
           <div className={`px-4 py-2.5 ${color.headerClass} flex items-center gap-3`}>
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 min-w-0">
+                <IconArea className={`w-5 h-5 shrink-0 ${color.textClass}`} />
                 <h2 className="text-lg font-semibold text-fg truncate">{project.name}</h2>
                 <div className="hidden sm:block shrink-0 empty:hidden">{pill}</div>
               </div>
@@ -666,23 +438,26 @@ export default function ProjectPageView({
         {/* Projects, each with its tasks */}
         <section className="space-y-3">
           <div className="flex items-center gap-2">
+            <IconProject className={`w-4 h-4 shrink-0 ${color.textClass}`} />
             <h3 className="text-sm font-semibold text-fg">Projects</h3>
             <span className="text-xs text-fg-subtle">{sortedMilestones.length}</span>
             <div className="flex-1 h-px bg-edge" />
-            <button type="button" className="text-xs font-medium text-fg-muted hover:text-fg" onClick={() => onManage?.("milestones")}>
-              + Project
-            </button>
-            <Locked feature="ai_project_planning">
+            {ideaActions ? (
               <button
                 type="button"
-                className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:text-primary-hover"
-                onClick={onSuggestMilestones}
+                className="shrink-0 whitespace-nowrap rounded-lg border border-edge bg-surface px-2.5 py-1 text-xs font-medium text-fg hover:bg-surface-hover"
+                onClick={() => setIdeaOpen(true)}
               >
-                <IconSparkle className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Suggest projects</span>
-                <span className="sm:hidden">Suggest</span>
+                + Idea
               </button>
-            </Locked>
+            ) : null}
+            <button
+              type="button"
+              className="shrink-0 whitespace-nowrap rounded-lg bg-primary px-2.5 py-1 text-xs font-medium text-primary-fg hover:bg-primary-hover"
+              onClick={page.onNewProject}
+            >
+              + Project
+            </button>
           </div>
 
           {!sortedMilestones.length ? (
@@ -691,88 +466,62 @@ export default function ProjectPageView({
             </div>
           ) : null}
 
-          {/* Masonry: two columns from lg. Grouped, each function group is one
-              block (heading + its cards); otherwise each card is a block. */}
-          <div className="columns-1 lg:columns-2 gap-3">
-          {sections.map((section) => {
-            const cards = [
-              ...section.milestones.map((m) => (
-                <ProjectCard
-                  key={m._id}
-                  {...cardProps}
-                  milestone={m}
-                  title={m.name}
-                  tasks={groups.get(String(m._id)) || []}
-                  onManage={() => onManage?.("milestones")}
-                />
-              )),
-            ];
-            if (section.fn && section.ongoing.length) {
-              cards.push(
-                <ProjectCard
-                  key={`ongoing-${section.fn}`}
-                  {...cardProps}
-                  milestone={null}
-                  title="Ongoing work"
-                  tasks={section.ongoing}
-                  canAdd={false}
-                />,
-              );
-            }
-            if (section.outside && (section.ongoing.length || !sortedMilestones.length || !byFunction)) {
-              cards.push(
-                <ProjectCard
-                  key="outside"
-                  {...cardProps}
-                  milestone={null}
-                  title="Outside a project"
-                  tasks={section.ongoing}
-                />,
-              );
-            }
-            if (!cards.length) return null;
-            if (!byFunction) {
-              return cards.map((card) => (
-                <div key={card.key} className="break-inside-avoid mb-3">{card}</div>
-              ));
-            }
-            const heading = section.fn ? functionName(section.fn) || section.fn : "No function";
-            return (
-              <div key={section.key} className="break-inside-avoid mb-3 space-y-2">
-                <h4 className="flex items-center gap-1.5 text-xs font-semibold text-fg-muted">
-                  <IconFunction className={`w-3.5 h-3.5 ${coreFunctions.has(section.fn) ? "text-primary" : "text-fg-subtle"}`} />
-                  {heading}
-                  <span className="font-normal text-fg-subtle">{section.milestones.length || ""}</span>
-                </h4>
-                {cards}
-              </div>
-            );
-          })}
+          {/* The split follows the width it gets (the section menu takes some of the screen). */}
+          <div className="@container">
+            <AreaSplit page={page} picked={picked} onPick={setPicked} />
           </div>
         </section>
       </div>
 
+      <ProjectFormModal
+        open={Boolean(form)}
+        milestone={form?.milestone || null}
+        initial={
+          form?.idea
+            ? { key: form.idea.id, name: form.idea.title.slice(0, 80), description: (form.idea.notes || "").slice(0, 500), kind: form.kind }
+            : null
+        }
+        title={form?.idea ? "Start the idea" : null}
+        submitLabel={form?.idea ? "Start" : null}
+        note={
+          form?.idea && ideaActions?.full
+            ? `${LIMITS.wipIdeas} projects started from ideas still have open work, so this can only start as a quick job for now. Close this to keep it in the Inbox.`
+            : null
+        }
+        onSuggest={onSuggestMilestones}
+        area={project}
+        functions={orgFunctions}
+        goals={goals}
+        onClose={() => setForm(null)}
+        onSave={async (data) => {
+          if (form?.milestone) return onUpdateMilestone(form.milestone, data);
+          if (form?.idea) {
+            const id = await ideaActions.start(form.idea, form.tasks, data);
+            setPicked(String(id)); // the new project opens, with the idea's tasks
+            return id;
+          }
+          const created = await onCreateMilestone(data);
+          if (created?._id) setPicked(String(created._id)); // opened, ready for its tasks
+          return created;
+        }}
+      />
+      {ideaOpen ? (
+        <IdeaModal
+          area={project}
+          onClose={() => setIdeaOpen(false)}
+          onSave={async (data) => {
+            const idea = await ideaActions.add(project._id, data);
+            setPicked(`idea-${idea.id}`);
+            return idea;
+          }}
+          onStart={(idea) => setForm(startForm(idea))}
+        />
+      ) : null}
       <ProjectStepsDialog
         areaId={stepsFor ? String(project._id) : null}
         projectId={stepsFor}
         onClose={() => setStepsFor(null)}
         onChanged={onRefresh}
-      />
-      <AddTaskModal
-        open={Boolean(addTarget)}
-        projectName={project.name}
-        milestoneName={addTarget?.milestone?.name || null}
-        title={newTitle}
-        setTitle={setNewTitle}
-        date={newDate}
-        setDate={setNewDate}
-        onCancel={() => setAddTarget(null)}
-        onSubmit={() => {
-          const title = newTitle.trim();
-          if (!title) return;
-          onAddTask(project, title, newDate || null, addTarget?.milestone?._id || null);
-          setAddTarget(null);
-        }}
       />
     </div>
   );

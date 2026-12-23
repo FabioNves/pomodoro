@@ -11,7 +11,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import TimerPopover, { MicroLabel } from "./TimerPopover";
 import { useTimerControls, useTimerDisplay } from "./TimerProvider";
-import { getProjectColorMeta } from "@/lib/projectColors";
+import { getProjectColorMeta, textOfSwatch } from "@/lib/projectColors";
+import { IconArea, IconTask } from "@/components/areas/AreaIcons";
 import { idOf } from "@/lib/weekPlanView";
 import { apiJson } from "@/utils/apiClient";
 
@@ -111,7 +112,9 @@ const IconPlus = () => (
 
 /* ── the panel ─────────────────────────────────────────── */
 
-function TaskRow({ label, hint, dot, color, selected, onPick }) {
+// A project task shows the task icon (in its area's colour once searching);
+// a cycle keeps its dot.
+function TaskRow({ label, hint, dot, color, task = false, selected, onPick }) {
   return (
     <button
       type="button"
@@ -122,7 +125,11 @@ function TaskRow({ label, hint, dot, color, selected, onPick }) {
         selected ? "bg-accent-soft text-fg" : "text-fg-muted hover:bg-surface-hover hover:text-fg"
       }`}
     >
-      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot || "bg-edge-strong"}`} style={color ? { backgroundColor: color } : undefined} aria-hidden="true" />
+      {task ? (
+        <IconTask className={`w-3.5 h-3.5 shrink-0 ${dot === "bg-accent/70" ? "text-accent" : textOfSwatch(dot)}`} />
+      ) : (
+        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${dot || "bg-edge-strong"}`} style={color ? { backgroundColor: color } : undefined} aria-hidden="true" />
+      )}
       <span className="flex-1 min-w-0 truncate">{label}</span>
       {hint ? <span className="text-[11px] text-fg-subtle tabular-nums shrink-0">{hint}</span> : null}
       {selected ? <IconCheck /> : null}
@@ -224,7 +231,7 @@ function SessionPanel({ projects, tasks, routineTasks, loading, choice, onDone }
               ) : null}
               {projectChips.map((p) => (
                 <button key={p._id} type="button" className={chip(String(p._id) === projectId)} onClick={() => pickProject(String(p._id))}>
-                  <span className={`w-2 h-2 rounded-full shrink-0 ${getProjectColorMeta(p.headerColor).swatchClass}`} aria-hidden="true" />
+                  <IconArea className={`w-3.5 h-3.5 shrink-0 ${getProjectColorMeta(p.headerColor).textClass}`} />
                   <span className="truncate">{p.name}</span>
                 </button>
               ))}
@@ -246,6 +253,7 @@ function SessionPanel({ projects, tasks, routineTasks, loading, choice, onDone }
                 <TaskRow
                   key={t._id}
                   label={t.title}
+                  task
                   dot={q ? swatch(idOf(t.project)) : "bg-accent/70"}
                   hint={q ? nameOf(idOf(t.project)) : undefined}
                   selected={task === t.title && String(idOf(t.project)) === projectId}
@@ -344,7 +352,11 @@ export default function SessionPicker({ projects: given, tasks: givenTasks, rout
           </>
         ) : (
           <>
-            <span className={`w-2 h-2 rounded-full shrink-0 ${projectName ? swatch : "bg-edge-strong"}`} aria-hidden="true" />
+            {project ? (
+              <IconArea className={`w-3.5 h-3.5 shrink-0 ${textOfSwatch(swatch)}`} />
+            ) : (
+              <span className={`w-2 h-2 rounded-full shrink-0 ${projectName ? swatch : "bg-edge-strong"}`} aria-hidden="true" />
+            )}
             <span className="font-semibold text-fg truncate max-w-[10rem] min-w-[3.5rem]">{projectName || "No project"}</span>
             {choice.task ? (
               <>

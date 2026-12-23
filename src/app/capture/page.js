@@ -6,9 +6,9 @@
 // thought goes in without opening the app's dashboard.
 //
 //   Note  → a new notebook note (first line = title)
-//   Idea  → the ideas inbox of Operations (first line = idea, the rest =
-//           notes), optionally broken down into tasks with time estimates
-//           by the AI before it is saved
+//   Idea  → the Inbox of an area (first line = idea, the rest = notes;
+//           the area last used is picked again), optionally broken down
+//           into tasks with time estimates by the AI before it is saved
 //
 // ?mode=idea opens on Idea. What is typed is kept in localStorage until it
 // is saved, so closing the app by mistake loses nothing.
@@ -29,6 +29,7 @@ import IdeaTasks, { savedTasks } from "@/components/business/IdeaTasks";
 
 const DRAFT_KEY = "capture:draft";
 const MODE_KEY = "capture:mode";
+const AREA_KEY = "capture:area";
 
 /** First line → title, the rest → body. */
 function splitText(text) {
@@ -81,7 +82,9 @@ function CaptureInner() {
       .then((res) => {
         const list = res.areas || [];
         setAreas(list);
-        if (list.length === 1) setArea(list[0].id);
+        // Every idea belongs to an area: the one used last, else the first.
+        const last = localStorage.getItem(AREA_KEY);
+        setArea(list.some((a) => a.id === last) ? last : list[0]?.id || null);
       })
       .catch(() => setAreas([]));
   }, [effectiveMode, areas, ideasAvailable]);
@@ -90,6 +93,10 @@ function CaptureInner() {
 
   const save = useCallback(async () => {
     if (!first || saving) return;
+    if (effectiveMode === "idea" && !area) {
+      toast.error("Pick the area it is for.");
+      return;
+    }
     setSaving(true);
     try {
       if (effectiveMode === "note") {
@@ -103,7 +110,8 @@ function CaptureInner() {
           method: "POST",
           body: { title: first.slice(0, LIMITS.title), notes: rest.slice(0, LIMITS.notes), area, tasks: savedTasks(tasks), source: "capture" },
         });
-        setLastSaved({ kind: "Idea", href: "/operations?section=inbox" });
+        localStorage.setItem(AREA_KEY, area);
+        setLastSaved({ kind: "Idea", href: `/operations?section=areas&view=area&area=${area}` });
       }
       setText("");
       setTasks([]);
@@ -182,6 +190,9 @@ function CaptureInner() {
 
         {effectiveMode === "idea" ? (
           <div className="space-y-3 pt-3 border-t border-edge">
+            {areas && !areas.length ? (
+              <p className="text-sm text-fg-muted">An idea belongs to an area. Create one in Operations → Areas first.</p>
+            ) : null}
             {areas?.length ? (
               <Dropdown
                 value={area}

@@ -55,3 +55,38 @@ export async function fetchStudioStatus(email, { fresh = false } = {}) {
   cache.set(id, { at: Date.now(), value });
   return value;
 }
+
+const FIGURES_TTL_MS = 5 * 60_000;
+const figuresCache = new Map();
+/**
+ * One organization's numbers for a goal (movez-studio GET /api/v1/figures): its header figures and Studio's own
+ * counts in the period. { ok: true, figures: [{ id, label, value, from, error? }] } or { ok: false, code, message };
+ * never throws. Kept five minutes.
+ */
+export async function fetchStudioFigures(email, orgId, { from = "", to = "" } = {}) {
+  if (!studioStatusConfigured()) return { ok: false, code: "not_configured", message: "movez-studio is not connected." };
+  const id = String(email || "").trim().toLowerCase();
+  const cacheKey = `${id}|${orgId}|${from}|${to}`;
+  const hit = figuresCache.get(cacheKey);
+  if (hit && Date.now() - hit.at < FIGURES_TTL_MS) return hit.value;
+  const q = new URLSearchParams({ email: id, org: String(orgId) });
+  if (from) q.set("from", from);
+  if (to) q.set("to", to);
+  let value;
+  try {
+    const res = await fetch(`${base()}/api/v1/figures?${q}`, { headers: { Authorization: `Bearer ${key()}` }, signal: AbortSignal.timeout(6000), cache: "no-store" });
+    const json = await res.json().catch(() => null);
+    recordExternalCall({ provider: "studio-status", model: "figures", ok: res.ok });
+    if (res.ok && Array.isArray(json?.figures)) value = { ok: true, figures: json.figures };
+    else {
+      const code = res.status === 401 || res.status === 403 ? "auth" : json?.code === "no_user" ? "no_user" : res.status === 404 && !json ? "old_studio" : json?.code || "failed";
+      value = { ok: false, code, message: code === "old_studio" ? "movez-studio can't send figures yet (update it)." : json?.error || MESSAGES[code] || MESSAGES.failed };
+    }
+  } catch (error) {
+    recordExternalCall({ provider: "studio-status", model: "figures", ok: false });
+    const code = error?.name === "TimeoutError" || error?.name === "AbortError" ? "timeout" : "connect_failed";
+    value = { ok: false, code, message: MESSAGES[code] };
+  }
+  figuresCache.set(cacheKey, { at: Date.now(), value });
+  return value;
+}

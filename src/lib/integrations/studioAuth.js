@@ -10,6 +10,8 @@
 export const STUDIO_SCOPE = "inspiration:read";
 /** Studio creating or linking areas for its organizations. */
 export const AREAS_SCOPE = "areas:write";
+/** Studio listing the projects of an organization's areas, to tie its campaigns and jobs to one. */
+export const PROJECTS_SCOPE = "projects:read";
 export const MAX_STUDIO_EMAILS = 3;
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

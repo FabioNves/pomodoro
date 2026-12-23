@@ -1,9 +1,12 @@
 import mongoose from "mongoose";
 import { estimateSchema } from "./BusinessWorkItem.js";
 
-// An idea waiting to be decided: the inbox of Operations. Ideas are written
-// down the moment they come (the Capture page, the inbox's own field) and
-// decided once a week, instead of being started on the spot.
+// An idea waiting to be decided, in the Inbox of its area (Operations →
+// Areas, the area page). Ideas are written down the moment they come (the
+// area's "+ Idea", the Capture page) instead of being started on the spot;
+// "Start" plans one into its area as a project (POST /api/business/ideas/plan).
+// Ideas from before every idea had an area may have none: the Areas
+// overview lists them to be filed.
 //
 // Only three statuses are stored:
 //   inbox    waiting to be decided (`revisitOn` puts it off until that day)

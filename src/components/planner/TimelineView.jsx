@@ -1,6 +1,9 @@
 "use client";
 
-// Timeline view: one row per project on a shared time axis. The project bar
+// The dates typed on areas, projects and tasks, on a shared time axis:
+// Operations → Areas → Plan for anyone without the business feature (with
+// it, PlanApp shows these dates beside the worked-out ones). A "project"
+// here is an area. One row each. The project bar
 // spans its start/end dates (or, when the project has none, the dated
 // milestones and tasks it contains). Each milestone with dates, or with
 // dated tasks, gets its own lane under the project bar; dated tasks show as
@@ -8,6 +11,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getProjectColorMeta } from "@/lib/projectColors";
+import { IconArea, IconProject } from "@/components/areas/AreaIcons";
 import { HelpTip } from "@/components/business/IdeaTasks";
 import {
   compareMilestones,
@@ -106,9 +110,6 @@ function buildRows(projects, milestones, tasks) {
 }
 
 export default function TimelineView({
-  // compact: inside the Areas overview, which lists every area below it, so
-  // no "Not scheduled" strip.
-  compact = false,
   projects = [],
   milestones = [],
   tasks = [],
@@ -199,14 +200,14 @@ export default function TimelineView({
   }, [hasProjects, scrollToToday]);
 
   if (!hasProjects) {
-    return <div className="p-6 text-sm text-fg-muted">Create a project to see it on the timeline.</div>;
+    return <div className="p-6 text-sm text-fg-muted">Create an area to see it here.</div>;
   }
 
   const todayLeft = x(range.today);
 
   return (
-    // Compact: as tall as its rows, up to 60% of the screen.
-    <div className={compact ? "flex flex-col max-h-[60vh]" : "h-full flex flex-col"}>
+    // As tall as its rows, up to most of the screen.
+    <div className="flex flex-col max-h-[75vh]">
       <div className="flex flex-wrap items-center gap-2 px-4 pt-3 pb-2 md:pr-8">
         <div
           className="inline-flex gap-0.5 p-0.5 rounded-lg bg-surface border border-edge"
@@ -240,7 +241,7 @@ export default function TimelineView({
       </div>
 
       <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto border-t border-edge">
-        <div style={{ width: labelWidth + width }} className={`relative ${compact ? "" : "min-h-full"}`}>
+        <div style={{ width: labelWidth + width }} className="relative">
           {/* Axis header */}
           <div className="sticky top-0 z-20 flex bg-surface border-b border-edge" style={{ height: HEADER_HEIGHT }}>
             <div
@@ -300,7 +301,7 @@ export default function TimelineView({
                       onClick={() => onOpenProject?.(p)}
                       title="Open project"
                     >
-                      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${color.swatchClass}`} />
+                      <IconArea className={`w-4 h-4 shrink-0 ${color.textClass}`} />
                       <span className="text-sm font-semibold text-fg truncate">{p.name}</span>
                     </button>
                     <button
@@ -319,9 +320,10 @@ export default function TimelineView({
                   {row.lanes.map((l) => (
                     <div
                       key={l.milestone._id}
-                      className="flex items-center gap-1.5 pl-[30px] pr-2 text-xs text-fg-muted"
+                      className="flex items-center gap-1.5 pl-[22px] pr-2 text-xs text-fg-muted"
                       style={{ height: LANE }}
                     >
+                      <IconProject className={`w-3.5 h-3.5 shrink-0 ${l.milestone.status === "completed" ? "text-success" : color.textClass}`} />
                       <span
                         className={`truncate ${
                           l.milestone.status === "completed" ? "line-through text-fg-subtle" : ""
@@ -429,13 +431,13 @@ export default function TimelineView({
 
           {!scheduled.length ? (
             <div className="sticky left-0 px-4 py-6 text-sm text-fg-muted" style={{ width: "100%" }}>
-              Nothing has dates yet. Give a project, a milestone or a task a start or end date and it shows up here.
+              Nothing has dates yet. Give an area, a project or a task a start or end date and it shows up here.
             </div>
           ) : null}
         </div>
       </div>
 
-      {unscheduled.length && !compact ? (
+      {unscheduled.length ? (
         <div className="border-t border-edge px-4 py-2 md:pr-8 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-fg-muted">
           <span className="font-semibold text-fg-muted">Not scheduled:</span>
           {unscheduled.map((row) => {
@@ -448,7 +450,7 @@ export default function TimelineView({
                 onClick={() => onManageProject?.(row.project, "project")}
                 title="Set the project dates"
               >
-                <span className={`w-2 h-2 rounded-full ${color.swatchClass}`} />
+                <IconArea className={`w-3.5 h-3.5 shrink-0 ${color.textClass}`} />
                 <span className="truncate max-w-[200px]">{row.project.name}</span>
                 <span className="text-primary">Set dates</span>
               </button>

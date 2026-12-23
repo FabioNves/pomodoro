@@ -24,6 +24,7 @@ import {
 } from "@/components/planner/TaskRow";
 import { COLOR_PALETTES, autoShadeIndex, getPalette, levelShadeClass } from "@/lib/habitPalettes";
 import { getProjectColorMeta } from "@/lib/projectColors";
+import { IconArea } from "@/components/areas/AreaIcons";
 import WeeklyRoutine from "@/components/WeeklyRoutine";
 import RoutineTasksView from "@/components/RoutineTasksView";
 import TasksPanel from "@/components/planner/TasksPanel";
@@ -1855,9 +1856,7 @@ function PlannerPageInner() {
               }`}
               onClick={() => setSelectedRoutineProjectId(p._id)}
             >
-              <div
-                className={`w-3 h-3 rounded-full shrink-0 ${colorMeta.swatchClass}`}
-              />
+              <IconArea className={`w-4 h-4 shrink-0 ${colorMeta.textClass}`} />
               <div className="flex-1 min-w-0 truncate">{p.name}</div>
             </div>
           );
@@ -1911,9 +1910,7 @@ function PlannerPageInner() {
                 className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-left bg-surface-2 border border-edge hover:bg-surface-hover transition-colors"
                 onClick={() => setSelectedRoutineProjectId(p._id)}
               >
-                <div
-                  className={`w-3 h-3 rounded-full shrink-0 ${colorMeta.swatchClass}`}
-                />
+                <IconArea className={`w-4 h-4 shrink-0 ${colorMeta.textClass}`} />
                 <span className="truncate">{p.name}</span>
               </button>
               );

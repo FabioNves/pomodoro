@@ -15,6 +15,7 @@ import React, {
 } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
+import { textOfSwatch } from "@/lib/projectColors";
 
 const TONES = {
   accent: { dot: "bg-accent", open: "border-accent bg-accent-soft", active: "bg-accent-soft text-fg" },
@@ -68,7 +69,10 @@ const Chevron = ({ open, className = "" }) => (
   </svg>
 );
 
-function Dot({ colorClass, color, fallback }) {
+// An option may carry an `icon` (an area, project or task icon): drawn in the
+// colour of its `colorClass` instead of the dot.
+function Dot({ colorClass, color, fallback, icon: Icon = null }) {
+  if (Icon) return <Icon className={`w-3.5 h-3.5 shrink-0 ${textOfSwatch(colorClass)}`} />;
   if (!colorClass && !color && !fallback) return null;
   return (
     <span
@@ -270,6 +274,7 @@ export default function Dropdown({
         }`}
       >
         <Dot
+          icon={opt.icon}
           colorClass={opt.colorClass}
           color={opt.color}
           fallback={showDot && !opt.colorClass && !opt.color ? "bg-edge-strong" : ""}
@@ -307,7 +312,7 @@ export default function Dropdown({
             className="w-full flex items-center gap-2 px-2 py-1.5 rounded-lg text-left text-[11px] font-semibold uppercase tracking-[0.12em] text-fg-subtle hover:bg-surface-hover hover:text-fg-muted transition-colors"
           >
             <Chevron open={isOpen} className="text-fg-subtle" />
-            <Dot colorClass={g.colorClass} color={g.color} />
+            <Dot icon={g.icon} colorClass={g.colorClass} color={g.color} />
             <span className="flex-1 min-w-0 truncate">{g.label}</span>
             <span className="tabular-nums text-fg-subtle/80">{list.length}</span>
           </button>
@@ -359,6 +364,7 @@ export default function Dropdown({
     >
       <span className="inline-flex items-center gap-1.5 sm:gap-2 min-w-0">
         <Dot
+          icon={selected?.icon}
           colorClass={selected?.colorClass}
           color={selected?.color}
           fallback={showDot && !selected?.colorClass && !selected?.color ? t.dot : ""}

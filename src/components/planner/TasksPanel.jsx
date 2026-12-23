@@ -12,6 +12,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import Dropdown from "@/components/ui/Dropdown";
 import { PopoverMenu } from "@/components/notebook/notebookUi";
 import { getProjectColorMeta } from "@/lib/projectColors";
+import { IconArea, IconProject, IconTask } from "@/components/areas/AreaIcons";
 import { PLANNER_DRAG_TYPE, endExternalDrag, startExternalDrag } from "@/lib/plannerDrag";
 import { dayShortName, formatDayMonth, weekDates } from "@/utils/timeUtils";
 import { useTaskDetails } from "@/components/planner/TaskDetails";
@@ -36,14 +37,6 @@ function IconChevron({ open, className = "w-3.5 h-3.5" }) {
   return (
     <svg viewBox="0 0 20 20" fill="currentColor" className={`${className} shrink-0 transition-transform ${open ? "rotate-180" : ""}`} aria-hidden="true">
       <path fillRule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clipRule="evenodd" />
-    </svg>
-  );
-}
-
-function IconFlag({ className = "w-3 h-3" }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
-      <path d="M5 21V4M5 4h11l-2 4 2 4H5" />
     </svg>
   );
 }
@@ -138,6 +131,7 @@ export default function TasksPanel({ projects = [], tasks = [], milestones = [],
         value: String(p._id),
         label: p.name,
         colorClass: getProjectColorMeta(p.headerColor).swatchClass,
+        icon: IconArea,
       })),
     [projects],
   );
@@ -173,6 +167,7 @@ export default function TasksPanel({ projects = [], tasks = [], milestones = [],
         return {
           project: p,
           colorClass: getProjectColorMeta(p.headerColor).swatchClass,
+          textClass: getProjectColorMeta(p.headerColor).textClass,
           count: mine.length,
           parts,
           // Only name the parts when the area has a project to tell apart.
@@ -296,7 +291,7 @@ export default function TasksPanel({ projects = [], tasks = [], milestones = [],
                   className="w-full flex items-center gap-2 px-1.5 py-1 rounded-lg text-left text-xs font-semibold text-fg-muted hover:text-fg hover:bg-surface-hover transition-colors"
                 >
                   <IconChevron open={open} />
-                  <span className={`w-2 h-2 rounded-full shrink-0 ${g.colorClass}`} aria-hidden="true" />
+                  <IconArea className={`w-3.5 h-3.5 shrink-0 ${g.textClass}`} />
                   <span className="flex-1 min-w-0 truncate">{g.project.name}</span>
                   <span className="tabular-nums font-normal text-fg-subtle">{g.count}</span>
                 </button>
@@ -334,7 +329,11 @@ export default function TasksPanel({ projects = [], tasks = [], milestones = [],
                                 onClick={() => setCollapsed((c) => ({ ...c, [part.key]: !c[part.key] }))}
                                 className="w-full flex items-center gap-1.5 px-1.5 py-0.5 rounded-md text-left text-xs text-fg-muted hover:text-fg hover:bg-surface-hover"
                               >
-                                <IconFlag className={`w-3 h-3 shrink-0 ${part.milestone ? "text-primary" : "text-fg-subtle"}`} />
+                                {part.milestone ? (
+                                  <IconProject className={`w-3.5 h-3.5 shrink-0 ${g.textClass}`} />
+                                ) : (
+                                  <IconTask className="w-3.5 h-3.5 shrink-0 text-fg-subtle" />
+                                )}
                                 <span className={`flex-1 min-w-0 truncate ${part.milestone ? "font-medium" : ""}`}>
                                   {part.milestone ? part.milestone.name : "Outside a project"}
                                 </span>

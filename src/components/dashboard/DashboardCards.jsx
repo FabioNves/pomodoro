@@ -7,7 +7,8 @@
 
 import React, { useMemo, useRef, useState } from "react";
 import TimerPopover, { MicroLabel } from "@/components/timer/TimerPopover";
-import { getProjectColorMeta } from "@/lib/projectColors";
+import { getProjectColorMeta, textOfSwatch } from "@/lib/projectColors";
+import { IconArea } from "@/components/areas/AreaIcons";
 import { levelShadeClass } from "@/lib/habitPalettes";
 import { idOf } from "@/lib/weekPlanView";
 
@@ -259,7 +260,11 @@ export function TasksCardBody({ tasks, projects, onToggle, onSchedule, empty }) 
           return (
             <section key={g.pid} className="min-w-0">
               <div className="flex items-center gap-2 mb-1">
-                <span className={`w-2 h-2 rounded-full shrink-0 ${g.swatch}`} aria-hidden="true" />
+                {g.pid && g.swatch !== "bg-edge-strong" ? (
+                  <IconArea className={`w-3.5 h-3.5 shrink-0 ${textOfSwatch(g.swatch)}`} />
+                ) : (
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${g.swatch}`} aria-hidden="true" />
+                )}
                 <span className="text-xs font-semibold text-fg-muted truncate flex-1">{g.name}</span>
                 <span className="text-[11px] text-fg-subtle tabular-nums">{g.pending}</span>
               </div>

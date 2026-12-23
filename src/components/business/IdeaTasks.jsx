@@ -97,7 +97,7 @@ export default function IdeaTasks({ idea, tasks = [], onChange, businessId = nul
             {total.missing ? ` · ${total.missing} without time` : ""}
           </span>
         ) : null}
-        <HelpTip>
+        <HelpTip align="start">
           Times are hours of focused work. The AI gives a best, likely and worst case for each task; the total is the PERT expected
           time, (best + 4 × likely + worst) / 6. Edit the hours to change the likely case; best and worst move with it. Tasks the AI
           puts in order wait for each other once planned.
@@ -107,7 +107,10 @@ export default function IdeaTasks({ idea, tasks = [], onChange, businessId = nul
           Task
         </ActionButton>
         <ActionButton size="sm" tone="accent" Icon={IconSpark} busy={thinking} onClick={askAi}>
-          {tasks.length ? "More with AI" : "Break down with AI"}
+          <span className="whitespace-nowrap">
+            {tasks.length ? "More" : "Break down"}
+            <span className="sr-only sm:not-sr-only"> with AI</span>
+          </span>
         </ActionButton>
       </div>
 

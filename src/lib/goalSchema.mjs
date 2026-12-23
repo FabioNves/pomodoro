@@ -6,6 +6,16 @@ const goalListSchema = z.union([z.string().max(4000), z.array(z.string().trim().
   .default([]);
 export const idSchema = z.string().regex(/^[a-f\d]{24}$/i);
 export const cadenceSchema = z.enum(["year", "month", "week"]);
+// A stored subdocument comes back with mongoose's extras when the route re-validates; only these keys are kept.
+const figureNumber = z.preprocess((v) => (v === "" || v == null ? null : Number(v)), z.number().finite().min(-1e12).max(1e12).nullable());
+export const measureSchema = z.object({
+  source: z.enum(["typed", "timer", "studio"]),
+  label: z.string().trim().max(60).default(""),
+  target: z.preprocess((v) => Number(v), z.number().finite().positive("Give the goal a target above 0").max(1e12)),
+  value: figureNumber.default(null),
+  figure: z.string().trim().max(80).default(""),
+  scope: z.enum(["area", "all"]).default("area"),
+}).refine((m) => m.source !== "studio" || m.figure, { message: "Pick the Studio number", path: ["figure"] });
 export const goalFields = z.object({
   outcome: z.string().trim().min(1).max(200),
   purpose: goalListSchema,
@@ -19,6 +29,7 @@ export const goalFields = z.object({
   completed: z.boolean().default(false),
   // A stored ObjectId comes back as an object when the route re-validates a goal.
   area: z.preprocess((v) => (v == null || v === "" ? null : String(v)), idSchema.nullable()).default(null),
+  measure: measureSchema.nullable().default(null),
 });
 export const goalCreateSchema = goalFields.refine((g) => g.deadline >= g.periodStart, { message: "Deadline cannot precede the goal period", path: ["deadline"] });
 export const goalUpdateSchema = goalFields.partial().extend({ id: idSchema });

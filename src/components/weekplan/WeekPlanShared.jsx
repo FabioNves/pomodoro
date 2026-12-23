@@ -8,6 +8,8 @@ import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from
 import { createPortal } from "react-dom";
 import { motion } from "framer-motion";
 import Dropdown from "@/components/ui/Dropdown";
+import { textOfSwatch } from "@/lib/projectColors";
+import { IconArea } from "@/components/areas/AreaIcons";
 
 // Compute a viewport-aware popover position anchored under an element.
 // Flips above if not enough room below; right-aligns if not enough room right.
@@ -212,7 +214,7 @@ export function ProjectSelect({ value, onChange, options = [], className = "", e
   const choices = [
     { value: "", label: emptyLabel, colorClass: "border border-edge-strong" },
     ...(orphan ? [{ value, label: "Other project", colorClass: "bg-edge-strong" }] : []),
-    ...options.map((o) => ({ value: o.id, label: o.name, colorClass: o.colorClass || "bg-edge-strong" })),
+    ...options.map((o) => ({ value: o.id, label: o.name, colorClass: o.colorClass || "bg-edge-strong", icon: IconArea })),
   ];
   return (
     <Dropdown
@@ -400,10 +402,11 @@ function NotesPeekCard({ peek, onEnter, onLeave, onClose }) {
       <div className="px-3.5 pt-3 pb-3">
         <div className="flex items-center gap-1.5 flex-wrap mb-2">
           <span className="inline-flex items-center gap-1.5 max-w-full px-2 py-0.5 rounded-full bg-surface-2 border border-edge text-[11px] font-medium text-fg-muted">
-            <span
-              className={`w-2 h-2 rounded-full shrink-0 ${project?.colorClass || "border border-edge-strong"}`}
-              aria-hidden="true"
-            />
+            {project ? (
+              <IconArea className={`w-3 h-3 shrink-0 ${textOfSwatch(project.colorClass)}`} />
+            ) : (
+              <span className="w-2 h-2 rounded-full shrink-0 border border-edge-strong" aria-hidden="true" />
+            )}
             <span className="truncate">{project?.name || "No project"}</span>
           </span>
           {badges.map((b) => (

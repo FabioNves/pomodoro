@@ -16,6 +16,7 @@ import {
   ProgressBar,
 } from "@/components/planner/MilestoneBits";
 import { PROJECT_COLORS, getProjectColorMeta } from "@/lib/projectColors";
+import { IconArea, IconProject, IconTask } from "@/components/areas/AreaIcons";
 import {
   MILESTONE_STATUSES,
   compareMilestones,
@@ -59,14 +60,14 @@ const STATUS_DOT = {
   warning: "bg-warning",
   success: "bg-success",
 };
-const STATUS_OPTIONS = MILESTONE_STATUSES.map((s) => ({
+export const STATUS_OPTIONS = MILESTONE_STATUSES.map((s) => ({
   value: s.key,
   label: s.label,
   colorClass: STATUS_DOT[s.tone] || "bg-edge-strong",
 }));
 
 /** The app Dropdown, sized to sit inside a row. */
-function SmallDropdown({ value, onChange, options, menuLabel, align = "end", className = "" }) {
+export function SmallDropdown({ value, onChange, options, menuLabel, align = "end", className = "" }) {
   return (
     <Dropdown
       value={value}
@@ -367,7 +368,8 @@ function AreaTab({ project, milestones, tasks, studio, actions, onClose }) {
 
 /* ── Projects tab ────────────────────────────────────── */
 
-function ProjectForm({ initial, functions, goals, areaId, signedIn, onSubmit, onCancel, submitLabel = "Save" }) {
+/** Create or edit one project. `bare` drops the box, for a modal that holds only this form. */
+export function ProjectForm({ initial, functions, goals, areaId, signedIn, onSubmit, onCancel, submitLabel = "Save", bare = false }) {
   const [name, setName] = useState(initial?.name || "");
   const [description, setDescription] = useState(initial?.description || "");
   const [status, setStatus] = useState(initial?.status || "planned");
@@ -379,10 +381,16 @@ function ProjectForm({ initial, functions, goals, areaId, signedIn, onSubmit, on
   const [busy, setBusy] = useState(false);
   const badRange = isInvalidRange(startDate, endDate);
   const showFunction = functions.length > 0 || Boolean(initial?.businessFunction);
+  const sizeTip = (
+    <HelpTip align="start">
+      A project goes through Plan → Schedule → Control and counts toward the two projects at a time. A quick job is a short
+      checklist: no schedule, not counted.
+    </HelpTip>
+  );
 
   return (
     <form
-      className="rounded-xl border border-edge bg-surface-2/60 p-3 space-y-2"
+      className={bare ? "space-y-3" : "rounded-xl border border-edge bg-surface-2/60 p-3 space-y-2"}
       onSubmit={async (e) => {
         e.preventDefault();
         if (!name.trim() || badRange) return;
@@ -422,10 +430,10 @@ function ProjectForm({ initial, functions, goals, areaId, signedIn, onSubmit, on
         className={`${inputClass} resize-y`}
       />
       {showFunction || signedIn ? (
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className={`grid gap-2 ${showFunction && signedIn ? "sm:grid-cols-2" : ""}`}>
           {showFunction ? (
             <div className="min-w-0">
-              <span className={labelClass}>Function</span>
+              <span className="flex items-center min-h-5 text-xs font-medium text-fg-muted mb-1">Function</span>
               <FunctionSelect value={businessFunction} onChange={setBusinessFunction} functions={functions} />
             </div>
           ) : null}
@@ -442,34 +450,45 @@ function ProjectForm({ initial, functions, goals, areaId, signedIn, onSubmit, on
           ) : null}
         </div>
       ) : null}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="flex items-center gap-1.5">
-          <Segmented value={kind} options={KINDS} onChange={setKind} label="Size" />
-          <HelpTip align="start">
-            A project goes through Plan → Schedule → Control and counts toward the two projects at a time. A quick job is a short
-            checklist: no schedule, not counted.
-          </HelpTip>
+      <div className={bare ? "grid grid-cols-2 gap-x-2 gap-y-3" : "flex flex-wrap items-center gap-x-3 gap-y-2"}>
+        <div className={bare ? "col-span-2 sm:col-span-1 min-w-0" : "flex items-center gap-1.5"}>
+          {bare ? (
+            <span className="flex items-center gap-1.5 text-xs font-medium text-fg-muted mb-1">Size {sizeTip}</span>
+          ) : null}
+          <Segmented value={kind} options={KINDS} onChange={setKind} label="Size" size={bare ? "md" : "sm"} />
+          {bare ? null : sizeTip}
         </div>
-        <div className="flex items-center gap-1.5 text-xs text-fg-muted">
-          Status
-          <SmallDropdown value={status} onChange={setStatus} options={STATUS_OPTIONS} menuLabel="Status" align="start" />
+        <div className={bare ? "col-span-2 sm:col-span-1 min-w-0" : "flex items-center gap-1.5 text-xs text-fg-muted"}>
+          {bare ? <span className="flex items-center min-h-5 text-xs font-medium text-fg-muted mb-1">Status</span> : "Status"}
+          {bare ? (
+            <Dropdown
+              value={status}
+              onChange={setStatus}
+              options={STATUS_OPTIONS}
+              block
+              menuLabel="Status"
+              triggerClassName="rounded-lg! bg-surface-2! px-2! py-1.5! hover:border-edge-strong"
+            />
+          ) : (
+            <SmallDropdown value={status} onChange={setStatus} options={STATUS_OPTIONS} menuLabel="Status" align="start" />
+          )}
         </div>
-        <label className="flex items-center gap-1.5 text-xs text-fg-muted">
-          Start
-          <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={smallInputClass} />
+        <label className={bare ? "block min-w-0" : "flex items-center gap-1.5 text-xs text-fg-muted"}>
+          {bare ? <span className={labelClass}>Start</span> : "Start"}
+          <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className={bare ? inputClass : smallInputClass} />
         </label>
-        <label className="flex items-center gap-1.5 text-xs text-fg-muted">
-          End
+        <label className={bare ? "block min-w-0" : "flex items-center gap-1.5 text-xs text-fg-muted"}>
+          {bare ? <span className={labelClass}>End</span> : "End"}
           <input
             type="date"
             value={endDate}
             onChange={(e) => setEndDate(e.target.value)}
-            className={smallInputClass}
+            className={bare ? inputClass : smallInputClass}
             min={startDate || undefined}
           />
         </label>
-        {badRange ? <span className="text-xs text-danger">End is before start.</span> : null}
-        <div className="ml-auto flex gap-2">
+        {badRange ? <span className={`text-xs text-danger ${bare ? "col-span-2" : ""}`}>End is before start.</span> : null}
+        <div className={bare ? "col-span-2 flex justify-end gap-2 pt-1" : "ml-auto flex gap-2"}>
           <button
             type="button"
             className="px-3 py-1.5 rounded-lg bg-surface-2 border border-edge text-fg text-sm hover:bg-surface-hover"
@@ -727,7 +746,7 @@ function ProjectsTab({ project, milestones, tasks, goals, studio, actions, onSug
 
 /* ── Tasks tab ───────────────────────────────────────── */
 
-function TasksTab({ milestones, tasks, actions, onSuggestTasks }) {
+function TasksTab({ milestones, tasks, actions, onSuggestTasks, areaColor = null }) {
   const sorted = useMemo(() => [...milestones].sort(compareMilestones), [milestones]);
   const [showCompleted, setShowCompleted] = useState(false);
   const topLevel = useMemo(
@@ -750,10 +769,10 @@ function TasksTab({ milestones, tasks, actions, onSuggestTasks }) {
 
   const projectOptions = useMemo(
     () => [
-      { value: "", label: "Outside a project", colorClass: "border border-edge-strong" },
-      ...sorted.map((m) => ({ value: String(m._id), label: m.name, colorClass: "bg-primary" })),
+      { value: "", label: "Outside a project", colorClass: "border border-edge-strong", icon: IconTask },
+      ...sorted.map((m) => ({ value: String(m._id), label: m.name, colorClass: getProjectColorMeta(areaColor).swatchClass, icon: IconProject })),
     ],
-    [sorted],
+    [sorted, areaColor],
   );
 
   const sections = [
@@ -848,7 +867,7 @@ export default function ProjectManageModal({
         onClose={onClose}
         title={
           <span className="inline-flex items-center gap-2">
-            <span className={`w-3 h-3 rounded-full ${colorMeta.swatchClass}`} />
+            <IconArea className={`w-4 h-4 shrink-0 ${colorMeta.textClass}`} />
             {project.name}
           </span>
         }
@@ -895,6 +914,7 @@ export default function ProjectManageModal({
             />
           ) : (
             <TasksTab
+              areaColor={project.headerColor}
               milestones={milestones}
               tasks={tasks}
               actions={actions}

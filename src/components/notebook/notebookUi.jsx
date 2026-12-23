@@ -470,12 +470,12 @@ export const inputClass =
   "w-full px-3 py-2 rounded-lg bg-surface-2 border border-edge text-sm text-fg outline-none placeholder:text-fg-subtle focus:border-focus";
 
 /** Segmented control (list / grid, etc.). */
-export function Segmented({ value, options, onChange, size = "sm", label }) {
+export function Segmented({ value, options, onChange, size = "sm", label, className = "" }) {
   return (
     <div
       role="radiogroup"
       aria-label={label}
-      className="inline-flex items-center gap-0.5 bg-surface-2/80 p-0.5 rounded-lg border border-edge"
+      className={`inline-flex items-center gap-0.5 bg-surface-2/80 p-0.5 rounded-lg border border-edge ${className}`}
     >
       {options.map((opt) => {
         const active = opt.value === value;

@@ -7,8 +7,11 @@ import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { getMondayOf } from "@/utils/timeUtils";
-import { formatDateRange, isInvalidRange } from "@/lib/milestones";
+import { daysUntil, formatDateRange, formatShortDate, isInvalidRange } from "@/lib/milestones";
 import { useTaskDetails } from "@/components/planner/TaskDetails";
+import { PopoverMenu } from "@/components/notebook/notebookUi";
+import Dropdown from "@/components/ui/Dropdown";
+import { IconProject, IconTask } from "@/components/areas/AreaIcons";
 
 export function IconChevron({ open, className = "" }) {
   return (
@@ -207,7 +210,6 @@ export function TaskRow({
   onRenameTask,
   showMilestoneBadge = false,
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
   const [showSubtaskInput, setShowSubtaskInput] = useState(false);
   const [subtaskTitle, setSubtaskTitle] = useState("");
   const [showDateInput, setShowDateInput] = useState(false);
@@ -218,7 +220,7 @@ export function TaskRow({
   const [showRename, setShowRename] = useState(false);
   const [renameDraft, setRenameDraft] = useState("");
   const details = useTaskDetails();
-  const hover = details && !menuOpen ? details.bind(task) : {};
+  const hover = details ? details.bind(task) : {};
 
   const milestoneId = task.milestone
     ? String(task.milestone?._id || task.milestone)
@@ -242,13 +244,53 @@ export function TaskRow({
     setShowRangeInput(false);
   };
 
-  useEffect(() => {
-    if (menuOpen) {
-      const closeMenu = () => setMenuOpen(false);
-      document.addEventListener("click", closeMenu);
-      return () => document.removeEventListener("click", closeMenu);
-    }
-  }, [menuOpen]);
+  const dateChip = task.scheduledDate ? (
+    <span
+      className={`shrink-0 inline-flex items-center gap-1 pt-0.5 text-[11px] tabular-nums ${
+        !task.completed && daysUntil(task.scheduledDate) < 0 ? "text-danger" : "text-fg-subtle"
+      }`}
+      aria-label={`Scheduled for ${scheduledDateDisplay}`}
+    >
+      <IconCalendar className="w-3 h-3" />
+      {formatShortDate(task.scheduledDate)}
+    </span>
+  ) : null;
+
+  const menuItems = [
+    { label: "Create subtask", onClick: () => setShowSubtaskInput(true) },
+    onRenameTask && {
+      label: "Rename\u2026",
+      onClick: () => {
+        setRenameDraft(task.title || "");
+        setShowRename(true);
+      },
+    },
+    onSetMilestone && depth === 0 && !task.parentTask && milestones.length
+      ? { label: "Move to project\u2026", onClick: () => setShowMilestonePicker(true) }
+      : null,
+    onSetScheduledDate && {
+      label: task.scheduledDate ? "Change date\u2026" : "Set date\u2026",
+      onClick: () => {
+        setDateDraft(scheduledDateValue);
+        setShowDateInput(true);
+      },
+    },
+    onSetScheduledDate && task.scheduledDate
+      ? { label: "Clear date", onClick: () => onSetScheduledDate(task, null) }
+      : null,
+    onSetDates && {
+      label: hasRange ? "Change start/end\u2026" : "Set start/end\u2026",
+      onClick: () => {
+        setRangeDraft({ start: formatDateInput(task.startDate), end: formatDateInput(task.endDate) });
+        setShowRangeInput(true);
+      },
+    },
+    onSetDates && hasRange
+      ? { label: "Clear start/end", onClick: () => onSetDates(task, { startDate: null, endDate: null }) }
+      : null,
+    { divider: true },
+    { label: "Delete task", danger: true, onClick: () => onDeleteTask?.(task) },
+  ].filter(Boolean);
 
   return (
     <div>
@@ -321,138 +363,17 @@ export function TaskRow({
           ) : null}
         </div>
 
-        {task.scheduledDate ? (
-          <span
-            className="shrink-0 text-primary self-center"
-            title={`Scheduled for ${scheduledDateDisplay}`}
-            aria-label={`Scheduled for ${scheduledDateDisplay}`}
-          >
-            <IconCalendar className="w-3.5 h-3.5" />
-          </span>
-        ) : null}
+        {dateChip}
 
-        <div className="relative">
-          <button
-            type="button"
-            className="opacity-0 group-hover:opacity-100 transition-opacity text-fg-subtle hover:text-fg p-1"
-            onClick={(e) => {
-              e.stopPropagation();
-              setMenuOpen((v) => !v);
-            }}
-            aria-label="Task menu"
-          >
-            <IconDots className="w-4 h-4" />
-          </button>
-
-          <AnimatePresence>
-            {menuOpen ? (
-              <motion.div
-                className="absolute right-0 mt-1 w-40 bg-surface border border-edge rounded-lg shadow-lg overflow-hidden z-20"
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -6 }}
-              >
-                <button
-                  type="button"
-                  className="w-full text-left px-3 py-2 text-sm hover:bg-surface-hover"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setShowSubtaskInput(true);
-                  }}
-                >
-                  Create subtask
-                </button>
-                {onRenameTask ? (
-                  <button
-                    type="button"
-                    className="w-full text-left px-3 py-2 text-sm hover:bg-surface-hover"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      setRenameDraft(task.title || "");
-                      setShowRename(true);
-                    }}
-                  >
-                    {"Rename\u2026"}
-                  </button>
-                ) : null}
-                {onSetMilestone && depth === 0 && !task.parentTask && milestones.length ? (
-                  <button
-                    type="button"
-                    className="w-full text-left px-3 py-2 text-sm hover:bg-surface-hover"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      setShowMilestonePicker(true);
-                    }}
-                  >
-                    {"Move to milestone\u2026"}
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  className="w-full text-left px-3 py-2 text-sm hover:bg-surface-hover"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    setDateDraft(scheduledDateValue);
-                    setShowDateInput(true);
-                  }}
-                >
-                  {task.scheduledDate ? "Change date\u2026" : "Set date\u2026"}
-                </button>
-                {task.scheduledDate ? (
-                  <button
-                    type="button"
-                    className="w-full text-left px-3 py-2 text-sm hover:bg-surface-hover"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onSetScheduledDate?.(task, null);
-                    }}
-                  >
-                    Clear date
-                  </button>
-                ) : null}
-                {onSetDates ? (
-                  <button
-                    type="button"
-                    className="w-full text-left px-3 py-2 text-sm hover:bg-surface-hover"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      setRangeDraft({
-                        start: formatDateInput(task.startDate),
-                        end: formatDateInput(task.endDate),
-                      });
-                      setShowRangeInput(true);
-                    }}
-                  >
-                    {hasRange ? "Change start/end…" : "Set start/end…"}
-                  </button>
-                ) : null}
-                {onSetDates && hasRange ? (
-                  <button
-                    type="button"
-                    className="w-full text-left px-3 py-2 text-sm hover:bg-surface-hover"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onSetDates(task, { startDate: null, endDate: null });
-                    }}
-                  >
-                    Clear start/end
-                  </button>
-                ) : null}
-                <div className="border-t border-edge" />
-                <button
-                  type="button"
-                  className="w-full text-left px-3 py-2 text-sm text-danger hover:bg-surface-hover"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    onDeleteTask?.(task);
-                  }}
-                >
-                  Delete task
-                </button>
-              </motion.div>
-            ) : null}
-          </AnimatePresence>
-        </div>
+        {/* Opening the menu puts the hover card away. */}
+        <span className="shrink-0 flex" onClickCapture={() => hover.onDragStart?.()}>
+        <PopoverMenu
+          label="Task menu"
+          items={menuItems}
+          trigger={<IconDots className="w-4 h-4" />}
+          className="shrink-0 p-0.5 rounded text-fg-subtle hover:text-fg transition-opacity md:opacity-0 group-hover:opacity-100 focus-visible:opacity-100 aria-expanded:opacity-100"
+        />
+        </span>
       </div>
 
       <AnimatePresence>
@@ -550,26 +471,20 @@ export function TaskRow({
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
           >
-            <select
-              defaultValue={milestoneId}
-              className="flex-1 px-3 py-2 rounded-lg bg-surface-2 border border-edge text-sm outline-none"
-              aria-label="Milestone"
-              autoFocus
-              onChange={(e) => {
-                onSetMilestone?.(task, e.target.value || null);
+            <Dropdown
+              value={milestoneId}
+              options={[
+                { value: "", label: "Outside a project", colorClass: "border border-edge-strong", icon: IconTask },
+                ...milestones.map((m) => ({ value: String(m._id), label: m.name, colorClass: "bg-primary", icon: IconProject })),
+              ]}
+              menuLabel="Project"
+              block
+              className="flex-1 min-w-0"
+              onChange={(id) => {
+                onSetMilestone?.(task, id || null);
                 setShowMilestonePicker(false);
               }}
-              onKeyDown={(e) => {
-                if (e.key === "Escape") setShowMilestonePicker(false);
-              }}
-            >
-              <option value="">Unassigned</option>
-              {milestones.map((m) => (
-                <option key={m._id} value={String(m._id)}>
-                  {m.name}
-                </option>
-              ))}
-            </select>
+            />
             <button
               type="button"
               className="px-3 py-2 rounded-lg bg-surface-2 text-fg text-sm"

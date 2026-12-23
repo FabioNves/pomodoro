@@ -362,6 +362,15 @@ README.md has the commands.
   it. The org's `profile` (mission, vision, values, functions…) is Studio's,
   shown read only (`StudioDetails`); function ids are in
   `src/lib/business/functions.js`, the same list as Studio's.
+- **Studio work on projects**: a Studio campaign or agent job can name a
+  PomoDRIVE project (`pomodriveProject { id, name }` there). Studio lists
+  the projects through `GET /api/integrations/studio/projects?org=` (hub
+  token, scope `projects:read`, `PROJECTS_SCOPE`): the projects of the areas
+  whose `studioOrg` is that org, open ones first, then those done in the last
+  90 days. The links come back in the status feed as `orgs[].linked`
+  (`{ kind: campaign|job, id, title, status, done, url, project }`), and the
+  area page shows them on each project card (`StudioWork` in
+  `ProjectPageView`). Nothing is copied or stored here.
 
 ## Sharing to PomoDRIVE
 
@@ -389,14 +398,18 @@ README.md has the commands.
 - The classic Business page (six phases) and Business v2 are **retired**
   (2026-12-20): their screens were removed, Operations → Areas replaced
   them, and `?section=business|business2` and `/business` redirect there.
-  The models, routes and data below stay, because the Plan, the Inbox and
-  the area page's planning windows still use them; old checklist items
+  The models, routes and data below stay, because the Plan, the areas'
+  ideas and the area page's planning windows still use them; old checklist items
   that were not moved still count in the Plan, and the area ⋯ modal offers
   "Move them into this area" (`/api/business/move`). What follows about
   the phase screens is history: there is no UI for phases, metrics or loops.
 - Admin only for now: the `business` feature is in no plan (see "Roles,
-  plans and feature gating"). Everyone else gets no Inbox or Plan section,
-  no planning windows on the area page and 404s from `/api/business/*`.
+  plans and feature gating"). Everyone else gets the Plan as a
+  plain timeline of typed dates, no ideas
+  ("+ Idea", the area Inbox, Idea on `/capture`), no planning windows on
+  the area page and 404s from `/api/business/*`. Opening ideas to everyone
+  means ticking `business` for a plan, or moving `/api/business/ideas*` to
+  the `planner` feature in `featureForPath()`.
 - A `Business` owns six `BusinessPhase` documents (define, build, launch,
   operate, measure, improve), the `BusinessWorkItem` documents under them,
   `BusinessDependency` edges between work items ("`item` cannot start before
@@ -430,14 +443,23 @@ README.md has the commands.
 - **Areas** is the first and default section of Operations
   (`src/components/areas/AreasApp.jsx`, feature `planner`): it owns the
   areas, projects, tasks and goals data and handlers, and shows
-  `AreasOverview` or `ProjectPageView` (`?view=overview|area&area=<id>`).
+  `AreasOverview`, the Timeline or `ProjectPageView`
+  (`?view=overview|plan|area&area=<id>`). With the `business` feature the
+  Timeline's Areas level is what Areas opens (no `view`), the levels are in
+  the URL (`?view=projects|tasks`), and neither Timeline nor Overview is in
+  the nav (`?view=overview` still opens it); everyone else starts on the
+  Overview and reaches the Timeline with `?view=plan`. Those views and the areas are
+  listed in the Operations sidebar under "Areas" (`AreasNav`, drawn through
+  a portal into the `operations-subnav` slot of the Operations page); phones,
+  which have no sidebar, get them as a row of tabs.
   It was the planner's Areas tab; old `/planner?tab=tasks` links redirect
   (`areasUrlFor()` in the planner page).
 - **Operations** (`src/app/operations/page.js`, `SECTIONS`, the open one in
-  `?section=`): Areas, Inbox, Plan, Personal Budget, with a sidebar like the
+  `?section=`): Areas and Personal Budget, with a sidebar like the
   planner's (a tab strip on phones, scrolling sideways). The navbar tab is
-  "Operations" and is gated by `budget` (everyone); Inbox and Plan are
-  admin only.
+  "Operations" and is gated by `budget` (everyone).
+  The Inbox and Plan sections were retired (2026-12-21): `?section=inbox`
+  opens Areas and `?section=plan` its Plan view.
 - Planning on the area page (from Business v2): a project card's "Plan ·
   Schedule · Control" opens `ProjectStepsDialog` and a task window's "time
   & order" opens `TaskPlanningDialog` (`src/components/planner/ProjectSteps.jsx`,
@@ -445,16 +467,31 @@ README.md has the commands.
   themselves; admin only). A project's `kind` (project | quick job) is set
   in the ⋯ modal; the Area tab shows the linked business's link and "done
   by" date (`BusinessRow`).
-- **Inbox** (Operations section `inbox`, `InboxApp`): new ideas are written
-  down, not started. `BusinessIdea` stores only `inbox | planned | dropped`
+- **Ideas live in their area** (no Inbox page since 2026-12-21): an idea
+  (`BusinessIdea`, with `area`) is written down with the area page's
+  "+ Idea" (`IdeaModal`) or on `/capture`, and waits in the area's **Inbox**,
+  folded on top of the project list (`InboxGroup` in `AreaSplit`; Later and
+  Dropped folded inside it). Opened, it shows on the right (`IdeaPane`:
+  title, notes, tasks saved as they are typed) with Start, Later and Drop.
+  The "+ Idea" window has the tasks too (`IdeaTasks`, with "Break down with
+  AI") and "Start project", which saves the idea and goes straight to that
+  form (from the overview: `startIdea` on `ProjectPageView`).
+  Start opens the project form filled in from the idea; it plans the idea
+  (`POST /api/business/ideas/plan`: a project of the area with its tasks),
+  then saves the form's fields on the new project (`useAreaIdeas().start`
+  in `src/components/areas`). Ideas stay `BusinessIdea`s, not projects, so
+  their draft tasks never reach the calendar or any count. The Areas
+  overview counts each area's ideas and lists ideas with no area (from
+  before) to be filed. `BusinessIdea` stores only `inbox | planned | dropped`
   and `revisitOn`; later / active / done come from `ideaStateOf()`. An idea's
-  `tasks` (with `after` = positions of earlier tasks) become work items and
-  dependencies through `POST /api/business/ideas/plan`.
+  `tasks` (with `after` = positions of earlier tasks) become tasks and
+  their waits when it is planned.
   `/api/business/ideas/breakdown` asks the AI for tasks and stores nothing,
   like `/api/projects/suggest`. Remove tasks with `removeTask()`, which
   re-points `after`. `/capture` (no navbar, a fixed full-screen layer) is
   the quick note / idea page behind the manifest shortcuts "New note" and
-  "New idea".
+  "New idea"; an idea there goes to an area (the last one used,
+  `capture:area`).
 - Estimates: a work item's `estimate` is three guesses in hours
   (`optimistic`, `likely`, `pessimistic`); expected time `(a+4m+b)/6` and
   spread `(b−a)/6` are derived (`expectedHours`, `estimateSpread`), never
@@ -463,13 +500,53 @@ README.md has the commands.
   businesses (409 `{ code: "wip" }`) and planning a 3rd idea while 2 planned
   ideas have open work (409 `{ code: "wip_ideas" }`). Limits are
   `LIMITS.wipItems` / `LIMITS.wipIdeas` in `phases.js`.
-- **Plan** (Operations section `plan`, `PlanApp`): one Gantt chart of all
-  open work. `GET /api/business/schedule` returns the open items, their
+- **Timeline** (Operations → Areas, `?view=plan`, `&only=<area>` shows one
+  area; the code still says plan: `PlanApp`, `PlanGantt`; admin only: without the `business` feature the view is
+  `TimelineView`, the typed dates alone): one Gantt chart of all open work.
+  Two kinds of dates share it: the bars are worked out from the estimates,
+  the thin line is the dates typed on the area, project
+  or task (`dates`, `typedDates()` in `planGroups.js`). Always schedule
+  everything (`planInputOf()`) and filter only what is drawn: one person's
+  time is shared by all areas. The area page shows the same date per project
+  ("Likely done 14 Jan · you said 6 Jan", `usePlanDates` + `LikelyDone`). `GET /api/business/schedule` returns the open items, their
   dependencies and `BusinessPlanSettings` (hours a day, working days,
   mode). The schedule is computed in the browser by `planSchedule()`: CPM
   per business (`criticalPath`, forward and backward pass, slack), then
-  either `soloSchedule` (one person, one task at a time, work in progress
-  first, then least slack) or textbook parallel CPM. `workCalendar` turns
+  `soloSchedule` (one person, one task at a time, work in progress first,
+  then least slack). The engine's `mode: "parallel"` is unused: bring it back
+  by itself once tasks have an assignee, not as a switch. "Areas |
+  Projects | Tasks" (the `level`, from `?view=`: none = Areas, `projects`,
+  `tasks`; a switch changes the URL) sets how much
+  shows: Areas puts the area cards over the chart and folds every area to
+  its row (opened in place, `areasOpen`), Projects shows a project as one
+  bar with its tasks folded (`blocksByGroup`), opened in place, Tasks opens
+  all. The chart is `PlanGantt` (name | hours table,
+  area colours with projects in shades, lines behind the bars for tasks that
+  wait on others, zoom Days | Weeks | Months). Per device (`useStored` in
+  PlanGantt): the lines show always or on hover (`usePlanLines`), and the
+  zoom it opens in (`usePlanZoomDefault`); both are set in the Filter, the
+  toolbar zoom only changes the visit. An area row is tinted in its colour
+  (stripe on the left) with a bar from its first project's start to its
+  last one's end, filled to its % done, the % in a pill at its end. Clicking a
+  project (name or bar) or a task opens `ProjectModal`
+  (`src/components/planner/area`, mounted by `AreasApp`, which owns the data
+  and handlers): the area page's `ProjectPane` in a window, the task it came
+  from pointed out; the chevron folds a project's tasks; closing it reloads
+  the schedule (`version`). Non-admins' `TimelineView` opens it from a
+  project too. In the Areas level only, the area cards sit above the chart (`PlanAreasRow`, from
+  `areaSummaries()`: % done, open projects and tasks, likely date vs the
+  typed one). Every area is listed (AreasApp passes `areas`, since the
+  schedule leaves out areas with nothing to plan); clicking one opens its
+  projects (`?view=projects&only=<area>`), an idle one opens its page; they wrap onto more rows. Tinted in the area colour, with icons for
+  projects, tasks and the likely date; an idle area says "Everything done". `PlanApp` keeps the data,
+  the filter and the dialogs, and gives the area rows their "done by",
+  Speed up and Studio chips (`areaExtras`). The Filter button opens the area to show and
+  the hours a day and working days, all as `Segmented` like Projects | Tasks;
+  one area shown is a chip that clears it. The schedule also returns each
+  area's `color` and each open project's `progress` ({ done, total,
+  doneTitles }, the last 12 done tasks named) for the bars and their hover
+  cards; rich hover cards use `useHoverTip()` (`src/components/ui/HoverTip.jsx`)
+  rather than `title`. `workCalendar` turns
   hours of work into days. Nothing about the schedule is stored.
 - **PERT dates**: every finish carries a sigma (hours) from the estimates'
   variances ((b − a) / 6)²: summed in solo order, or along the longest
@@ -510,7 +587,7 @@ README.md has the commands.
   derived (`projectStepOf`); hours really spent come from timer sessions on
   the area whose tasks belong to the project (`minutesByProject`). The
   in-progress limit counts work items and started tasks together
-  (`underWayFor`). Planning an Inbox idea creates a milestone + tasks in an
+  (`underWayFor`). Starting an idea creates a milestone + tasks in an
   area (`ideaKindOf` picks quick or project).
 - `StatusPill` is `inline-flex` itself, so hide it with a wrapper
   (`<span className="hidden sm:inline-flex">`), not with `hidden` on the pill.
@@ -619,15 +696,41 @@ README.md has the commands.
   the goal it `servesGoal` (one of the user's own goals; projects serve
   goals, never the reverse). Goal progress is derived from the projects
   serving it (`goalProgress()` in `src/lib/goals.mjs`), never stored; a
-  goal no project serves is ticked by hand. Deleting a goal clears
+  goal no project serves is ticked by hand. A goal may instead carry a
+  number to reach (`Goal.measure`: `source` typed | timer | studio, `target`,
+  `label` = unit, `value` when typed, `figure` = a Studio figure id, `scope`
+  area | all for the timer); its progress is then that number
+  (`measureProgress()`, `progressText()`). `GET /api/goals` adds today's
+  value as `measured: { value, error? }` (`withMeasured()` in
+  `src/lib/integrations/goalMeasures.js`): timer = focus minutes of the
+  goal's period from `Session` (sessions labelled with the area's name, or
+  all), studio = movez-studio `GET /api/v1/figures` for the area's org
+  (`fetchStudioFigures()`, cached five minutes); `?figures=<areaId>` lists
+  the numbers for the editor (`MeasureFields` in `GoalLinks.jsx`). Deleting a goal clears
   `servesGoal`; deleting an area makes its goals personal; a Studio merge
   moves them. Task topics fold into functions (`TOPICS[].fn`,
   `functionOfTopic()`). The area page (`ProjectPageView`, in Operations →
-  Areas through `AreasApp`) is one card per
-  project holding its tasks, grouped by function (masonry, two columns
-  from lg) once the area has an org and a project has a function; the
+  Areas through `AreasApp`) shows the projects split in two (`AreaSplit` in
+  `src/components/planner/area`): the list on the left (progress ring, open
+  tasks, time left; grouped by function once the area has an org and a
+  project has a function; completed ones folded), the picked project on the
+  right with its tasks (`ProjectTasks` in `AreaParts.jsx`, quick add by
+  Enter). The split follows the width it gets (`@container`); narrower, the
+  list comes first and a project opens over it. A task dropped on a project
+  in the list, or on a task of another project (`toMilestoneId` in
+  `moveTask`), joins that project. "+ Project" and "Edit project…" open
+  `ProjectFormModal`, the project form alone; for a new project its header
+  has "Suggest projects" (AI, `SuggestDialog`). The
   Studio profile is folded to one line (`pomo.areaStudioOpen`, per
   device). Shared chips and pickers: `src/components/planner/ProjectLinks.jsx`.
+- **Icons, not dots**: an area, a project and a task are marked by
+  `IconArea` (layers), `IconProject` (folder) and `IconTask` (ticked box)
+  from `src/components/areas/AreaIcons.jsx`, in the area's colour
+  (`getProjectColorMeta().textClass`, `areaText()`; a project takes its
+  area's colour), never a coloured dot. In a pick list give the option
+  `icon` with its `colorClass` and `Dropdown` draws it (`textOfSwatch()` in
+  `src/lib/projectColors.js`). Functional circles stay: a task's tick, a
+  project's done toggle, colour pickers, habit and budget dots.
 - Milestone progress is never stored: `milestoneProgress()` in
   `src/lib/milestones.js` derives it from the tasks assigned to the milestone
   (a completed milestone reads 100 %). Statuses live there too.
@@ -644,7 +747,7 @@ README.md has the commands.
 - Planner UI lives in `src/components/planner`: the shared `TaskRow`,
   the project "⋮" modal (`ProjectManageModal`), the creation flow
   (`NewProjectModal`), the suggestion dialog (`SuggestDialog`) and the area
-  views (`AreasOverview` with `TimelineView`: one row per area, a lane per
+  views (`AreasOverview`; `TimelineView`: one row per area, a lane per
   dated project, marks for dated tasks; an area without dates spans its
   contents; `ProjectPageView`). They are mounted by `AreasApp` in
   Operations, not by the planner.

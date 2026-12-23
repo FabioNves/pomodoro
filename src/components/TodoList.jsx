@@ -3,6 +3,7 @@ import React, { useMemo, useRef, useState, useEffect } from "react";
 import { generateSessionId } from "@/utils/sessionUtils";
 import Dropdown from "@/components/ui/Dropdown";
 import { projectOptions } from "@/lib/projectColors";
+import { IconArea } from "@/components/areas/AreaIcons";
 
 const TodoList = ({
   user,
@@ -202,7 +203,7 @@ const TodoList = ({
             <Dropdown
               block
               value={selectedProjectId}
-              options={projectOptions(projects)}
+              options={projectOptions(projects, IconArea)}
               onChange={(v) => setSelectedProjectId(v)}
               placeholder="Select project"
               menuLabel="Project"

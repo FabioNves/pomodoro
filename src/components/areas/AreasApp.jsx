@@ -3,20 +3,26 @@
 // Areas, the first section of Operations (it used to be the planner's Areas
 // tab). An area is a Planner `Project` (Lexis Hub, UniEuropeia, My tasks…);
 // its projects are `ProjectMilestone`s and its work is Planner `Task`s, the
-// same data the calendar's Tasks column and the timer use. Two views:
-// Overview (the timeline and every area with its projects) and Area (one
-// area's page, ProjectPageView). Query: ?section=areas&view=overview|area
-// &area=<id> (no view = Overview). This component owns the data and the
+// same data the calendar's Tasks column and the timer use. Three views:
+// Overview (every area with its projects), Plan (all of it over time: PlanApp
+// with the business feature, else TimelineView with the typed dates only) and
+// Area (one area's page, ProjectPageView). Query: ?section=areas
+// &view=overview|plan|area&area=<id> (no view = Overview; for admins the
+// Timeline's Areas level, with &view=projects|tasks); &only=<id> shows
+// one area in the Plan. This component owns the data and the
 // handlers; the views and dialogs only render and call back.
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import Dropdown from "@/components/ui/Dropdown";
 import ProjectManageModal from "@/components/planner/ProjectManageModal";
 import NewProjectModal from "@/components/planner/NewProjectModal";
 import SuggestDialog from "@/components/planner/SuggestDialog";
 import ProjectPageView from "@/components/planner/ProjectPageView";
 import AreasOverview from "@/components/planner/AreasOverview";
+import TimelineView from "@/components/planner/TimelineView";
+import PlanApp from "@/components/business/PlanApp";
+import ProjectModal from "@/components/planner/area/ProjectModal";
+import AreasNav from "@/components/areas/AreasNav";
 import { TaskDetailsProvider } from "@/components/planner/TaskDetails";
 import { isInCurrentWeek, compareTasksByOrder } from "@/components/planner/TaskRow";
 import { GoalEditor, newGoal } from "@/components/goals/GoalsPage";
@@ -24,29 +30,53 @@ import GoalSummary from "@/components/goals/GoalSummary";
 import { useGoals } from "@/hooks/useGoals";
 import { useWeekSettings } from "@/hooks/useWeekSettings";
 import { useAccess } from "@/lib/access/client";
+import { useAreaIdeas } from "@/components/areas/useAreaIdeas";
+import { planStampOf, usePlanDates } from "@/components/areas/usePlanDates";
 import { apiJson } from "@/lib/plannerApi";
 import { compareMilestones, idOf } from "@/lib/milestones";
 import { dateKey, periodStart } from "@/lib/goals.mjs";
-import { getProjectColorMeta } from "@/lib/projectColors";
 
 const VIEWS = [
   { key: "overview", label: "Overview" },
+  { key: "plan", label: "Timeline" },
   { key: "area", label: "Area" },
 ];
+// The Timeline's levels (admins): Areas (the default, no ?view=) |
+// ?view=projects | ?view=tasks.
+const LEVELS = ["areas", "projects", "tasks"];
 
 export default function AreasApp() {
   const access = useAccess();
+  // Ideas live in each area's Inbox (the business feature: admin only for now).
+  const business = Boolean(access.feature("business")?.allowed);
+  const ideaStore = useAreaIdeas(business);
   const router = useRouter();
   const searchParams = useSearchParams();
-  const view = searchParams.get("view") === "area" ? "area" : "overview";
+  const viewParam = searchParams.get("view");
+  // Admins start on the Timeline's Areas level (its cards replace the
+  // Overview, which only its old link still opens); ?view=projects|tasks
+  // are its other levels. Everyone else starts on the Overview, and their
+  // Timeline is the plain one.
+  const view = business
+    ? viewParam === "area" || viewParam === "overview"
+      ? viewParam
+      : "plan"
+    : VIEWS.some((v) => v.key === viewParam)
+      ? viewParam
+      : LEVELS.includes(viewParam)
+        ? "plan"
+        : "overview";
+  const level = LEVELS.includes(viewParam) ? viewParam : "areas";
   const selectedProjectId = searchParams.get("area");
 
   const setParams = useCallback(
-    (nextView, areaId) => {
+    (nextView, areaId, only = null) => {
       const params = new URLSearchParams(searchParams.toString());
       params.set("section", "areas");
-      if (nextView === "area") params.set("view", "area");
-      else params.delete("view");
+      if (nextView === "overview" || nextView === "areas") params.delete("view");
+      else params.set("view", nextView);
+      if (only) params.set("only", only);
+      else params.delete("only");
       if (areaId !== undefined) {
         if (areaId) params.set("area", String(areaId));
         else params.delete("area");
@@ -70,6 +100,7 @@ export default function AreasApp() {
   const [manage, setManage] = useState(null); // { project, tab }
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [suggest, setSuggest] = useState(null); // { kind, project, milestone }
+  const [startIdea, setStartIdea] = useState(null); // "Start project" on the overview: the area page opens its form
 
   const tasksRef = useRef(tasks);
   useEffect(() => {
@@ -118,6 +149,9 @@ export default function AreasApp() {
       mountedRef.current = false;
     };
   }, [refreshProjects, refreshTasks, refreshMilestones]);
+
+  const planStamp = useMemo(() => planStampOf(tasks), [tasks]);
+  const planDates = usePlanDates(business && view === "area" && tasks.length > 0, planStamp);
 
   const tasksByProject = useMemo(() => {
     const map = new Map();
@@ -404,7 +438,7 @@ export default function AreasApp() {
   );
 
   const moveTask = useCallback(
-    async ({ taskId, toProjectId, beforeTaskId, scheduledForLater }) => {
+    async ({ taskId, toProjectId, beforeTaskId, scheduledForLater, toMilestoneId }) => {
       const current = tasksRef.current;
       const dragged = current.find((t) => String(t._id) === String(taskId));
       if (!dragged || dragged.parentTask || dragged.completed) return;
@@ -455,7 +489,13 @@ export default function AreasApp() {
         applyOrders(nextTo, targetProjectId);
       }
 
-      const nextTasks = current.map((t) => {
+      // Dropped on a task of another project: it joins that project too.
+      const changesProject =
+        toMilestoneId !== undefined && fromProjectId === targetProjectId && (idOf(dragged.milestone) || null) !== (toMilestoneId || null);
+
+      const nextTasks = current.map((task) => {
+        const follows = changesProject && (String(task._id) === String(taskId) || idOf(task.parentTask) === String(taskId));
+        const t = follows ? { ...task, milestone: toMilestoneId || null } : task;
         const u = nextById.get(String(t._id));
         if (!u) return t;
         const updated = { ...t, order: u.order };
@@ -467,6 +507,9 @@ export default function AreasApp() {
       if (mountedRef.current) setTasks(nextTasks);
       try {
         await apiJson("/api/tasks/reorder", { method: "PATCH", body: JSON.stringify({ updates }) });
+        if (changesProject) {
+          await apiJson("/api/tasks", { method: "PATCH", body: JSON.stringify({ id: taskId, milestoneId: toMilestoneId || null }) });
+        }
       } catch (e) {
         console.error(e);
         refreshTasks();
@@ -549,6 +592,14 @@ export default function AreasApp() {
 
   /* ── views ─────────────────────────────────────────── */
 
+  // The Timeline's project window ({ areaId, projectId, taskId }); closing it
+  // reloads the Timeline's schedule, which has its own data.
+  const [projectWin, setProjectWin] = useState(null);
+  const [planVersion, setPlanVersion] = useState(0);
+  const closeProjectWin = () => {
+    setProjectWin(null);
+    setPlanVersion((v) => v + 1);
+  };
   const openManage = useCallback((project, tab = "project") => setManage({ project, tab }), []);
   const openArea = useCallback((project) => setParams("area", project?._id || null), [setParams]);
 
@@ -590,94 +641,138 @@ export default function AreasApp() {
     if ("scheduledDate" in patch) await setTaskScheduledDate(task, scheduledDate);
   };
 
-  const areaOptions = projects.map((p) => ({
-    value: String(p._id),
-    label: p.name,
-    colorClass: getProjectColorMeta(p.headerColor).swatchClass,
-  }));
-
   return (
     <TaskDetailsProvider projects={projects} milestones={milestones} tasks={tasks} onUpdate={updateTaskDetails} onRefresh={refreshAll}>
       <div className="px-3 md:px-0 space-y-3" data-testid="areas-app">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex gap-0.5 p-0.5 rounded-lg bg-surface border border-edge" role="tablist" aria-label="Areas view">
-            {VIEWS.map((v) => {
-              const active = view === v.key;
-              return (
-                <button
-                  key={v.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => setParams(v.key, v.key === "area" && !selectedProject && projects.length ? projects[0]._id : undefined)}
-                  className={`px-3 py-1 rounded-md text-xs font-medium transition-colors ${
-                    active ? "bg-primary-soft text-primary" : "text-fg-muted hover:bg-surface-hover"
-                  }`}
-                >
-                  {v.label}
-                </button>
-              );
-            })}
-          </div>
-          {view === "area" && selectedProject && projects.length > 1 ? (
-            <Dropdown
-              value={String(selectedProject._id)}
-              options={areaOptions}
-              onChange={(id) => setParams("area", id)}
-              compact
-              menuLabel="Area"
-            />
-          ) : null}
-          <span className="flex-1" />
-          <button
-            type="button"
-            className="shrink-0 whitespace-nowrap px-2.5 py-1 rounded-md bg-primary text-primary-fg text-xs font-medium hover:bg-primary-hover"
-            onClick={() => setNewProjectOpen(true)}
-          >
-            + Area
-          </button>
-        </div>
+        <AreasNav
+          showOverview={!business}
+          showTimeline={!business}
+          view={view}
+          areas={projects}
+          selectedId={view === "area" && selectedProject ? String(selectedProject._id) : null}
+          onView={(v) => setParams(v)}
+          onArea={(id) => setParams("area", id)}
+          onNewArea={() => setNewProjectOpen(true)}
+        />
 
-        <div className="rounded-2xl border border-edge bg-surface/40 overflow-hidden">
-          {view === "overview" ? (
-            <AreasOverview
-              projects={projects}
-              milestones={milestones}
-              tasks={tasks}
-              tasksByProject={tasksByProject}
-              onOpenArea={openArea}
-              onManageProject={(project, tab = "project") => openManage(project, tab)}
-              onNewArea={() => setNewProjectOpen(true)}
-              onStudioChange={onStudioChange}
-              canAddIdea={Boolean(access.feature("business")?.allowed)}
-            />
-          ) : (
-            <ProjectPageView
-              project={selectedProject}
-              projects={projects}
-              milestones={selectedProject ? milestonesByProject.get(String(selectedProject._id)) || [] : []}
-              tasks={selectedProject ? tasksByProject.get(String(selectedProject._id)) || [] : []}
-              handlers={taskHandlers}
-              onSelectProject={openArea}
-              onManage={(tab) => selectedProject && openManage(selectedProject, tab)}
-              onSuggestMilestones={() => selectedProject && setSuggest({ kind: "milestones", project: selectedProject })}
-              onSuggestTasks={(milestone) => selectedProject && setSuggest({ kind: "tasks", project: selectedProject, milestone })}
-              onAddTask={addTask}
-              onUpdateMilestone={updateMilestone}
-              onUpdateProject={(patch) => selectedProject && updateProject(selectedProject, patch)}
-              onStudioChange={onStudioChange}
-              onRefresh={refreshAll}
-              goals={goalStore.goals}
-              onOpenGoal={(goal) => setGoalSummaryId(goal._id)}
-              onNewGoal={(area) => {
-                const start = periodStart(dateKey(new Date()), "year", weekStartsOn);
-                setGoalEditor({ ...newGoal(start, "year"), area: String(area._id) });
-              }}
-            />
-          )}
-        </div>
+        {view === "plan" && business ? (
+          <PlanApp
+            level={level}
+            onLevel={(next) => setParams(next, undefined, next === "areas" ? null : searchParams.get("only"))}
+            only={searchParams.get("only")}
+            onOnly={(id) => setParams(level, undefined, id)}
+            onShowArea={(id) => setParams("projects", undefined, id)}
+            onOpenProject={setProjectWin}
+            onOpenArea={(id) => setParams("area", id)}
+            areas={projects}
+            version={planVersion}
+          />
+        ) : (
+          <div className="rounded-2xl border border-edge bg-surface/40 overflow-hidden">
+            {view === "plan" ? (
+              access.loading ? null : (
+                <TimelineView
+                  projects={projects}
+                  milestones={milestones}
+                  tasks={tasks}
+                  onOpenProject={openArea}
+                  onOpenMilestone={(project, milestone) =>
+                    project && (milestone ? setProjectWin({ areaId: String(project._id), projectId: String(milestone._id) }) : openArea(project))
+                  }
+                  onManageProject={(project, tab = "project") => openManage(project, tab)}
+                />
+              )
+            ) : view === "overview" && !viewParam && access.loading ? null : view === "overview" ? (
+              // (No view asked for: wait for the access answer, which may make it the Timeline.)
+              <AreasOverview
+                projects={projects}
+                milestones={milestones}
+                tasksByProject={tasksByProject}
+                onOpenArea={openArea}
+                onStudioChange={onStudioChange}
+                ideas={ideaStore.enabled ? ideaStore : null}
+                onStartIdea={(area, idea) => {
+                  setStartIdea(idea);
+                  openArea(area);
+                }}
+              />
+            ) : (
+              <ProjectPageView
+                key={selectedProject?._id || "none"}
+                project={selectedProject}
+                projects={projects}
+                milestones={selectedProject ? milestonesByProject.get(String(selectedProject._id)) || [] : []}
+                tasks={selectedProject ? tasksByProject.get(String(selectedProject._id)) || [] : []}
+                handlers={taskHandlers}
+                onSelectProject={openArea}
+                onManage={(tab) => selectedProject && openManage(selectedProject, tab)}
+                onSuggestMilestones={() => selectedProject && setSuggest({ kind: "milestones", project: selectedProject })}
+                onSuggestTasks={(milestone) => selectedProject && setSuggest({ kind: "tasks", project: selectedProject, milestone })}
+                onAddTask={addTask}
+                onCreateMilestone={(data) => createMilestone(selectedProject._id, data)}
+                ideas={selectedProject ? ideaStore.byArea.get(String(selectedProject._id)) || [] : []}
+                ideaActions={
+                  ideaStore.enabled
+                    ? {
+                        ...ideaStore,
+                        // A started idea is a new project with tasks: load them.
+                        start: async (...args) => {
+                          const id = await ideaStore.start(...args);
+                          await refreshAll();
+                          return id;
+                        },
+                      }
+                    : null
+                }
+                startIdea={startIdea}
+                onStartIdeaOpened={() => setStartIdea(null)}
+                planDates={planDates}
+                onOpenPlan={() => selectedProject && setParams(business ? "projects" : "plan", undefined, String(selectedProject._id))}
+                onUpdateMilestone={updateMilestone}
+                onUpdateProject={(patch) => selectedProject && updateProject(selectedProject, patch)}
+                onStudioChange={onStudioChange}
+                onRefresh={refreshAll}
+                goals={goalStore.goals}
+                onOpenGoal={(goal) => setGoalSummaryId(goal._id)}
+                onNewGoal={(area) => {
+                  const start = periodStart(dateKey(new Date()), "year", weekStartsOn);
+                  setGoalEditor({ ...newGoal(start, "year"), area: String(area._id) });
+                }}
+              />
+            )}
+          </div>
+        )}
       </div>
 
+      {projectWin ? (
+        <ProjectModal
+          target={projectWin}
+          area={projects.find((p) => String(p._id) === String(projectWin.areaId)) || null}
+          milestones={milestonesByProject.get(String(projectWin.areaId)) || []}
+          tasks={tasksByProject.get(String(projectWin.areaId)) || []}
+          goals={goalStore.goals}
+          handlers={taskHandlers}
+          planDates={planDates}
+          busy={Boolean(manage || suggest || summaryGoal || goalEditor)}
+          onAddTask={addTask}
+          onUpdateMilestone={updateMilestone}
+          onManageAll={() => {
+            const area = projects.find((p) => String(p._id) === String(projectWin.areaId));
+            if (area) openManage(area, "milestones");
+          }}
+          onSuggestTasks={(milestone) => {
+            const area = projects.find((p) => String(p._id) === String(projectWin.areaId));
+            if (area) setSuggest({ kind: "tasks", project: area, milestone });
+          }}
+          onOpenGoal={(goal) => setGoalSummaryId(goal._id)}
+          onOpenArea={(area) => {
+            closeProjectWin();
+            openArea(area);
+          }}
+          onRefresh={refreshAll}
+          onClose={closeProjectWin}
+        />
+      ) : null}
       {summaryGoal ? (
         <GoalSummary
           goal={summaryGoal}

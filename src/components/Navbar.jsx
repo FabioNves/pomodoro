@@ -189,9 +189,9 @@ const Navbar = ({ user, onLogout }) => {
 
   return (
     <>
-      <div className="fixed top-0 left-0 right-0 z-50 px-4 pt-3">
+      <div className="fixed top-0 left-0 right-0 z-50 px-3 md:px-6 pt-3">
         <motion.nav
-          className="max-w-7xl mx-auto bg-surface/80 backdrop-blur-xl rounded-xl border border-edge shadow-lg transition-colors duration-300"
+          className="w-full bg-surface/80 backdrop-blur-xl rounded-xl border border-edge shadow-lg transition-colors duration-300"
           initial={{ y: -100, opacity: 0, scale: 0.95 }}
           animate={{ y: 0, opacity: 1, scale: 1 }}
           transition={{ duration: 0.5, ease: [0.25, 0.1, 0.25, 1] }}

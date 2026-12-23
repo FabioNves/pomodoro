@@ -302,7 +302,7 @@ function ScheduleStep({ project, items, plan, onOpenTask, mutate }) {
           <p className="text-sm text-fg-muted">No open tasks to schedule.</p>
         )}
         {missing ? <p className="text-xs text-warning">{missing} task{missing === 1 ? " has" : "s have"} no time yet, so the end is too early.</p> : null}
-        <Link href="/operations?section=plan" className="inline-block text-sm font-semibold text-primary hover:underline underline-offset-2">
+        <Link href="/operations?section=areas" className="inline-block text-sm font-semibold text-primary hover:underline underline-offset-2">
           Open the Plan
         </Link>
       </Panel>

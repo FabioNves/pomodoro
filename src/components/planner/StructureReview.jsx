@@ -344,7 +344,7 @@ export default function StructureReview({
                 <Checkbox
                   checked={m.selected}
                   onChange={() => update(idx, { selected: !m.selected })}
-                  label={m.selected ? "Unselect milestone" : "Select milestone"}
+                  label={m.selected ? "Unselect project" : "Select project"}
                 />
               </div>
               <div className="flex-1 min-w-0">
@@ -358,8 +358,8 @@ export default function StructureReview({
                     className={`flex-1 min-w-0 bg-transparent text-sm font-semibold outline-none border-b border-transparent focus:border-edge-strong py-0.5 ${
                       m.selected ? "text-fg" : "text-fg-muted line-through"
                     }`}
-                    aria-label="Milestone name"
-                    placeholder="Milestone name"
+                    aria-label="Project name"
+                    placeholder="Project name"
                   />
                 </div>
                 {showDescriptions ? (
@@ -367,7 +367,7 @@ export default function StructureReview({
                     value={m.description || ""}
                     onChange={(e) => update(idx, { description: e.target.value })}
                     className="w-full mt-0.5 ml-5 pr-5 bg-transparent text-xs text-fg-muted outline-none border-b border-transparent focus:border-edge-strong py-0.5"
-                    aria-label="Milestone description"
+                    aria-label="Project description"
                     placeholder="Description (optional)"
                   />
                 ) : null}
@@ -426,7 +426,7 @@ export default function StructureReview({
         );
       })}
       <AddRow
-        placeholder="Add your own milestone"
+        placeholder="Add your own project"
         onAdd={(name) => onChange([...items, ...makeMilestoneDraft([{ name }])])}
       />
     </div>

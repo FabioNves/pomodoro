@@ -15,6 +15,7 @@ import React, { createContext, useCallback, useContext, useEffect, useLayoutEffe
 import { createPortal } from "react-dom";
 import ModalShell from "@/components/planner/ModalShell";
 import { getProjectColorMeta } from "@/lib/projectColors";
+import { IconArea, IconProject, IconTask } from "@/components/areas/AreaIcons";
 import { formatDateRange, isInvalidRange } from "@/lib/milestones";
 import Dropdown from "@/components/ui/Dropdown";
 import { useAccess } from "@/lib/access/client";
@@ -38,6 +39,23 @@ const dateShow = (v) => {
 };
 const field = "w-full px-3 py-2 rounded-lg bg-surface-2 border border-edge text-sm text-fg outline-none focus:border-focus";
 
+/** "▤ Lexis Hub · ▭ Launch": the task's area and project, each with its icon in the area's colour. */
+function Where({ facts, size = "w-3.5 h-3.5" }) {
+  return (
+    <>
+      <IconArea className={`${size} shrink-0 ${facts.textClass}`} />
+      <span className="truncate">{facts.project.name}</span>
+      {facts.milestone ? (
+        <>
+          <span className="text-fg-subtle">·</span>
+          <IconProject className={`${size} shrink-0 ${facts.textClass}`} />
+          <span className="truncate">{facts.milestone.name}</span>
+        </>
+      ) : null}
+    </>
+  );
+}
+
 function useFacts(task, projects, milestones, tasks) {
   return useMemo(() => {
     if (!task) return null;
@@ -47,6 +65,7 @@ function useFacts(task, projects, milestones, tasks) {
     return {
       project,
       colorClass: project ? getProjectColorMeta(project.headerColor).swatchClass : "bg-fg-subtle",
+      textClass: project ? getProjectColorMeta(project.headerColor).textClass : "text-fg-subtle",
       milestone,
       subtasks,
       date: dateShow(task.scheduledDate),
@@ -69,6 +88,7 @@ export function TaskDetailsProvider({ projects = [], milestones = [], tasks = []
   const [planning, setPlanning] = useState(null); // { areaId, taskId }
   const openTimer = useRef(0);
   const closeTimer = useRef(0);
+  const anchor = useRef(null); // the row the card is for
   const clear = () => { clearTimeout(openTimer.current); clearTimeout(closeTimer.current); };
   useEffect(() => clear, []);
 
@@ -83,6 +103,7 @@ export function TaskDetailsProvider({ projects = [], milestones = [], tasks = []
   const bind = useCallback((task) => ({
     onMouseEnter: (e) => {
       const el = e.currentTarget;
+      anchor.current = el;
       clear();
       openTimer.current = setTimeout(() => {
         setPeek((p) => (p?.pinned ? p : { id: String(task._id), rect: el.getBoundingClientRect(), pinned: false }));
@@ -91,6 +112,16 @@ export function TaskDetailsProvider({ projects = [], milestones = [], tasks = []
     onMouseLeave: hide,
     onDragStart: closePeek,
   }), [hide, closePeek]);
+
+  // A row that goes away under the pointer (its window closed) never says
+  // the pointer left: its card goes with it.
+  useEffect(() => {
+    if (!peek || peek.pinned) return undefined;
+    const check = setInterval(() => {
+      if (!anchor.current?.isConnected) setPeek((p) => (p?.pinned ? p : null));
+    }, 300);
+    return () => clearInterval(check);
+  }, [peek]);
 
   const open = useCallback((task) => { closePeek(); setOpenId(String(task._id)); }, [closePeek]);
 
@@ -192,9 +223,8 @@ function PeekCard({ task, rect, pinned, projects, milestones, tasks, onEnter, on
     >
       <div className="p-3 space-y-1.5">
         {facts.project ? (
-          <p className="flex items-center gap-1.5 text-[11px] text-fg-muted">
-            <span className={`w-2 h-2 rounded-full shrink-0 ${facts.colorClass}`} aria-hidden="true" />
-            <span className="truncate">{facts.project.name}{facts.milestone ? ` · ${facts.milestone.name}` : ""}</span>
+          <p className="flex items-center gap-1.5 min-w-0 text-[11px] text-fg-muted">
+            <Where facts={facts} size="w-3 h-3" />
           </p>
         ) : null}
         <button type="button" onClick={onOpen} className={`block w-full text-left text-sm font-semibold leading-snug break-words hover:text-primary ${task.completed ? "line-through text-fg-subtle" : ""}`}>
@@ -339,8 +369,8 @@ function TaskWindow({ task, projects, milestones, tasks, onUpdate, onClose, onPl
                 value={form.milestoneId}
                 onChange={(v) => set("milestoneId", v || "")}
                 options={[
-                  { value: "", label: "Outside a project", colorClass: "border border-edge-strong" },
-                  ...projectMilestones.map((m) => ({ value: String(m._id), label: m.name, colorClass: "bg-primary" })),
+                  { value: "", label: "Outside a project", colorClass: "border border-edge-strong", icon: IconTask },
+                  ...projectMilestones.map((m) => ({ value: String(m._id), label: m.name, colorClass: facts?.colorClass, icon: IconProject })),
                 ]}
                 block
                 menuLabel="Project"
@@ -354,9 +384,8 @@ function TaskWindow({ task, projects, milestones, tasks, onUpdate, onClose, onPl
         <div className="px-5 divide-y divide-edge text-fg">
           <div className="py-4 space-y-2">
             {facts.project ? (
-              <p className="flex items-center gap-1.5 text-xs text-fg-muted">
-                <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${facts.colorClass}`} aria-hidden="true" />
-                {facts.project.name}{facts.milestone ? ` · ${facts.milestone.name}` : ""}
+              <p className="flex items-center gap-1.5 min-w-0 text-xs text-fg-muted">
+                <Where facts={facts} />
               </p>
             ) : null}
             <h2 className={`text-lg font-semibold leading-snug break-words ${task.completed ? "line-through text-fg-subtle" : ""}`}>{task.title}</h2>

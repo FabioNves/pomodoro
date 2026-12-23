@@ -3,7 +3,7 @@
 import React from "react";
 import ModalShell from "@/components/planner/ModalShell";
 import GoalActions from "./GoalActions";
-import { goalItems, goalDate, goalProgress, periodLabel, periodStart, projectsServing } from "@/lib/goals.mjs";
+import { MEASURE_SOURCES, goalItems, goalDate, goalProgress, periodLabel, periodStart, projectsServing } from "@/lib/goals.mjs";
 import { MILESTONE_STATUSES } from "@/lib/milestones";
 import { AreaChip, GoalProgress, areaOfGoal } from "./GoalLinks";
 
@@ -36,7 +36,7 @@ export default function GoalSummary({ goal, weekStartsOn, projects = [], milesto
         <div><dt className="text-xs text-fg-subtle">Deadline</dt><dd className="mt-1 text-sm font-medium">{due}</dd></div>
         <div><dt className="text-xs text-fg-subtle">Priority</dt><dd className="mt-1"><span className={`inline-flex rounded-full border px-2.5 py-0.5 text-xs font-semibold ${priority.className}`}>{priority.label}</span></dd></div>
         <div><dt className="text-xs text-fg-subtle">Area</dt><dd className="mt-1 text-sm">{areaOfGoal(goal, projects) ? <AreaChip goal={goal} projects={projects} /> : <span className="text-fg-muted">Personal</span>}</dd></div>
-        {!progress.manual && <div><dt className="text-xs text-fg-subtle">Progress</dt><dd className="mt-1.5"><GoalProgress progress={progress} /></dd></div>}
+        {!progress.manual && <div><dt className="text-xs text-fg-subtle">Progress</dt><dd className="mt-1.5"><GoalProgress progress={progress} />{progress.measure && <span className="mt-1 block text-[11px] text-fg-subtle">{MEASURE_SOURCES.find((m) => m.key === goal.measure.source)?.label}{goal.measure.source === "timer" ? (goal.measure.scope === "all" ? " · all focus hours" : " · this area") : ""}{progress.total ? ` · ${progress.done}/${progress.total} projects` : ""}</span>}{progress.measure?.error && <span role="alert" className="mt-1 block text-[11px] text-amber-500">{progress.measure.error}</span>}</dd></div>}
       </dl>
       {serving.length > 0 && <section aria-label="Projects serving this goal" className="py-5"><h3 className="text-sm font-semibold mb-3">Projects serving it</h3><ul className="space-y-1.5">{serving.map((p) => <li key={p._id} className="flex items-center gap-2 text-sm"><span className={`h-2 w-2 shrink-0 rounded-full ${p.status === "completed" ? "bg-success" : "bg-edge-strong"}`} aria-hidden="true" /><span className={`min-w-0 flex-1 truncate ${p.status === "completed" ? "text-fg-subtle line-through" : ""}`}>{p.name}</span><span className="shrink-0 text-xs text-fg-subtle">{[areaName(p.project), statusLabel(p.status)].filter(Boolean).join(" · ")}</span></li>)}</ul></section>}
       <section aria-label="Why" className="py-5"><h3 className="text-sm font-semibold mb-3">Why</h3>{reasons.length ? <ul className="space-y-2.5">{reasons.map((item, index) => <li key={index} className="flex gap-3 text-sm leading-relaxed"><span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" /><span className="break-words min-w-0">{item}</span></li>)}</ul> : <p className="text-sm text-fg-subtle">No reasons added yet.</p>}</section>
