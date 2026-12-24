@@ -38,6 +38,8 @@ import TimeBlockDialog from "./TimeBlockDialog";
 import ModalShell from "@/components/planner/ModalShell";
 import { useTimeBlocks } from "@/hooks/useTimeBlocks";
 import { shiftBlockDate, timeBlockSegments } from "@/lib/timeBlocks.mjs";
+import { StudioCheckBlock, StudioCheckDialog, useStudioChecks } from "@/components/planner/StudioChecks";
+import { checkOccurrences } from "@/lib/business/studioChecks";
 import { endExternalDrag, externalDrag, isExternalTaskDrag } from "@/lib/plannerDrag";
 import { dayShortName, weekDates, weekDayLabels } from "@/utils/timeUtils";
 import { useWeekSettings } from "@/hooks/useWeekSettings";
@@ -192,6 +194,19 @@ export default function WeekCalendar({
   const [blockEditor, setBlockEditor] = useState(null);
   const [manageBlocks, setManageBlocks] = useState(false);
   const blockDays = useMemo(() => timeBlockSegments(timeBlocks.blocks, weekPlan?.weekStart), [timeBlocks.blocks, weekPlan?.weekStart]);
+  // Movez-Studio checks (Check Runs…) on their dates, from the rule; a window opens on click.
+  const studioChecks = useStudioChecks();
+  const [studioOpen, setStudioOpen] = useState(null);
+  const studioDays = useMemo(() => {
+    const from = weekPlan?.weekStart;
+    if (!from || !studioChecks.list.length) return {};
+    const out = {};
+    for (const o of checkOccurrences(studioChecks.list, from, shiftBlockDate(from, 6))) {
+      const day = Math.round((Date.parse(`${o.date}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 864e5);
+      (out[day] ||= []).push(o);
+    }
+    return out;
+  }, [studioChecks.list, weekPlan?.weekStart]);
   const addTimeBlock = (day, start = 540, duration = 60) => {
     setSelection(null);
     setAddingStripDay(null);
@@ -1161,6 +1176,9 @@ export default function WeekCalendar({
                       </button>
                     </div>
                   ))}
+                  {(studioDays[dayIdx] || []).map((o) => (
+                    <StudioCheckBlock key={o.key} occ={o} top={minuteToY(o.minute)} height={Math.max(minuteToY(Math.min(o.duration, DAY_MINUTES - o.minute)), 22)} onOpen={setStudioOpen} />
+                  ))}
                   {blocks.map((b) => renderBlock(b, dayIdx))}
 
                   {preview ? (
@@ -1237,6 +1255,7 @@ export default function WeekCalendar({
           </div>
         </ModalShell>
       ) : null}
+      {studioOpen ? <StudioCheckDialog occ={studioOpen} onClose={() => setStudioOpen(null)} onDone={studioChecks.studio.reload} /> : null}
       {blockEditor ? <TimeBlockDialog {...blockEditor} onSave={timeBlocks.save} onDelete={timeBlocks.remove} onClose={() => setBlockEditor(null)} /> : null}
       {notesPeek.card}
     </div>

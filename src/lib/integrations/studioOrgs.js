@@ -5,7 +5,7 @@
 
 import { connectToDB } from "@/lib/db";
 import StudioConnection from "@/models/StudioConnection";
-import { fetchStudioFigures, fetchStudioStatus } from "@/lib/business/studioStatus";
+import { fetchStudioFigures, fetchStudioStatus, markStudioStepDone } from "@/lib/business/studioStatus";
 
 export const NOT_CONNECTED = {
   connected: false,
@@ -45,4 +45,19 @@ export async function studioOrgsFor(userId, email, { fresh = false } = {}) {
     if (last.code !== "no_user") break;
   }
   return { connected: false, code: last?.code || "no_user", message: last?.message || "movez-studio has no user with your email." };
+}
+
+/**
+ * Marks a process step done in movez-studio as this account (its own Studio email first, then the extra ones):
+ * { ok: true, finished, next } or { ok: false, code, message }.
+ */
+export async function studioStepDoneFor(userId, email, runId, stepId) {
+  const emails = await studioEmails(userId, email);
+  if (!emails) return { ok: false, ...NOT_CONNECTED };
+  let last = null;
+  for (const candidate of emails) {
+    last = await markStudioStepDone(candidate, runId, stepId);
+    if (last.ok || (last.code !== "no_user" && last.code !== "not_yours")) return last;
+  }
+  return last;
 }

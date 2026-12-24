@@ -20,6 +20,8 @@ import { HelpTip } from "@/components/business/IdeaTasks";
 import { StudioIcon, StudioPill, useStudioOrgs } from "@/components/planner/StudioAreaLink";
 import { ProjectStepsDialog } from "@/components/planner/ProjectSteps";
 import AreaSplit from "@/components/planner/area/AreaSplit";
+import { ProcessesStrip, useStudioProcesses } from "@/components/planner/StudioProcesses";
+import { StudioRoutinesStrip } from "@/components/planner/StudioChecks";
 import { groupAreaTasks, studioWorkOf } from "@/components/planner/area/AreaParts";
 import { IconArea, IconProject, areaText } from "@/components/areas/AreaIcons";
 import ProjectFormModal from "@/components/planner/area/ProjectFormModal";
@@ -257,6 +259,8 @@ export default function ProjectPageView({
   // Studio work tied to each project (movez-studio status feed → orgs[].linked), by project id.
   // Before the early return below: hooks must run on every render.
   const studioWork = useMemo(() => studioWorkOf(project ? orgOfArea(project, studio) : null), [project, studio]);
+  // Studio processes the area's org runs (read only; sample data for admins during the UI round).
+  const processes = useStudioProcesses(project, project ? orgOfArea(project, studio) : null);
 
   if (!project) {
     return (
@@ -331,6 +335,7 @@ export default function ProjectPageView({
     milestones: sortedMilestones,
     subtasksByParent,
     studioWork,
+    processes,
     coreFunctions,
     goalOf: (m) => (m.servesGoal ? goals.find((g) => String(g._id) === String(idOf(m.servesGoal))) || null : null),
     handlers,
@@ -433,6 +438,8 @@ export default function ProjectPageView({
             />
           </div>
           {org ? <StudioStrip org={org} open={studioOpen} onToggle={() => setStudioOpen(!studioOpen)} /> : null}
+          <ProcessesStrip processes={processes} onChanged={studio.reload} />
+          <StudioRoutinesStrip org={org} onChanged={studio.reload} />
         </header>
 
         {/* Projects, each with its tasks */}

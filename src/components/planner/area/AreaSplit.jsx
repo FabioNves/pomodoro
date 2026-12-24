@@ -14,6 +14,7 @@ import { IconProject, IconTask, areaText } from "@/components/areas/AreaIcons";
 import { IconBack, IconChevronRight, useFolded } from "@/components/notebook/notebookUi";
 import IdeaPane, { IconBulb } from "@/components/planner/area/IdeaPane";
 import { waitingStateOf } from "@/components/areas/useAreaIdeas";
+import { ProcessBadge } from "@/components/planner/StudioProcesses";
 import { formatHours, totalHours } from "@/lib/business/engine";
 import { shortDate } from "@/lib/business/dates";
 import {
@@ -193,6 +194,7 @@ export function ProjectPane({ item, page, onBack = null, highlight = null }) {
           {milestone.description ? <p className="mt-1 text-sm text-fg-muted whitespace-pre-wrap line-clamp-3">{milestone.description}</p> : null}
           <ProjectChips milestone={milestone} page={page} className="mt-2" />
           <StudioWork items={page.studioWork.get(String(milestone._id))} />
+          {page.processes ? <ProcessBadge processes={page.processes} project={{ id: String(milestone._id), title: item.title }} /> : null}
           <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
             <ProgressBar percent={progress.percent} status={milestone.status} className="flex-1 min-w-32" />
             <span className="text-xs text-fg-muted tabular-nums whitespace-nowrap">

@@ -39,6 +39,7 @@ import PlanningReviewDialog from "@/components/goals/PlanningReviewDialog";
 import GoalSummary from "@/components/goals/GoalSummary";
 import { useGoals } from "@/hooks/useGoals";
 import { compareGoals, goalInPeriod, periodStart, reviewsOn, shiftDate } from "@/lib/goals.mjs";
+import { StudioCycles } from "@/components/planner/StudioChecks";
 
 /* ╔══════════════════════════════════════════════════════╗
    ║  Shared icons                                        ║
@@ -1930,6 +1931,7 @@ function PlannerPageInner() {
                 {proj.name}
               </h2>
             ) : null}
+            <StudioCycles area={proj} />
             <RoutineTasksView
               key={selectedRoutineProjectId}
               projectId={selectedRoutineProjectId}

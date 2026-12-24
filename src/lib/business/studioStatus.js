@@ -56,6 +56,51 @@ export async function fetchStudioStatus(email, { fresh = false } = {}) {
   return value;
 }
 
+const DONE_MESSAGES = {
+  auth: "movez-studio refused the key: tick \u201cAllow process steps\u201d on PomoDRIVE's key (Studio → Admin → News → App keys).",
+  no_user: "movez-studio has no user with your email.",
+  no_run: "That run is finished or gone in movez-studio.",
+  moved_on: "That step was already moved on in movez-studio.",
+  not_yours: "This step waits for someone else in movez-studio.",
+  timeout: "movez-studio took too long to answer.",
+  connect_failed: "movez-studio could not be reached.",
+  failed: "movez-studio could not mark it done.",
+};
+
+/**
+ * Marks a person's process step done in movez-studio for this email (POST /api/v1/processes/done, key scope
+ * processes:write): { ok: true, finished, next } or { ok: false, code, message }; never throws. Clears this email's
+ * cached status, so the next read shows the run moved on.
+ */
+// `runId` may instead be a check's date: { orgId, processId, stepId, date } ticks
+// that date's check, starting its run in Studio when it has none yet.
+export async function markStudioStepDone(email, runId, stepId) {
+  if (!studioStatusConfigured()) return { ok: false, code: "not_configured", message: "movez-studio is not connected." };
+  const id = String(email || "").trim().toLowerCase();
+  const target = runId && typeof runId === "object"
+    ? { orgId: String(runId.orgId || ""), processId: String(runId.processId || ""), stepId: String(runId.stepId || ""), date: String(runId.date || "") }
+    : { runId: String(runId || ""), stepId: String(stepId || "") };
+  try {
+    const res = await fetch(`${base()}/api/v1/processes/done`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${key()}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ email: id, ...target }),
+      signal: AbortSignal.timeout(8000),
+      cache: "no-store",
+    });
+    const json = await res.json().catch(() => null);
+    recordExternalCall({ provider: "studio-status", model: "process-done", ok: res.ok });
+    cache.delete(id);
+    if (res.ok && json?.ok) return { ok: true, finished: !!json.finished, next: json.next || null };
+    const code = res.status === 401 || (res.status === 403 && json?.code === "forbidden") ? "auth" : DONE_MESSAGES[json?.code] ? json.code : "failed";
+    return { ok: false, code, message: DONE_MESSAGES[code] };
+  } catch (error) {
+    recordExternalCall({ provider: "studio-status", model: "process-done", ok: false });
+    const code = error?.name === "TimeoutError" || error?.name === "AbortError" ? "timeout" : "connect_failed";
+    return { ok: false, code, message: DONE_MESSAGES[code] };
+  }
+}
+
 const FIGURES_TTL_MS = 5 * 60_000;
 const figuresCache = new Map();
 /**

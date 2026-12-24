@@ -12,6 +12,7 @@ import { routineOccursOn } from "@/lib/routineSchedule";
 import { datedTaskView } from "@/lib/calendarTasks.mjs";
 import { HabitsCardBody, TasksCardBody } from "@/components/dashboard/DashboardCards";
 import QuoteSlotMachine from "@/components/quotes/QuoteSlotMachine";
+import StudioWaiting from "@/components/dashboard/StudioWaiting";
 import { useDashboardSettings } from "@/hooks/useDashboardSettings";
 import {
   minutesToTime,
@@ -445,6 +446,9 @@ export default function DashboardOverview({
             manageLabel={quotes.length ? "Manage quotes" : "Add your quotes"}
           />
         ) : null}
+
+        {/* Movez-Studio steps that wait for you (e.g. Check Runs): only drawn when there are some. */}
+        <StudioWaiting />
 
         {/* One grid for everything so phones can put the timer, its stats and
             today's calendar first (order-*) while larger screens keep the DOM

@@ -16,6 +16,9 @@ import Link from "next/link";
 import { shortDate } from "@/lib/business/dates";
 import { getProjectColorMeta } from "@/lib/projectColors";
 import { IconArea, IconProject, IconTask } from "@/components/areas/AreaIcons";
+import { IconProcess } from "@/components/planner/StudioProcesses";
+import { waitingForYouIn } from "@/lib/business/studioProcesses";
+import { useStudioOrgs } from "@/components/planner/StudioAreaLink";
 
 /**
  * What the row shows per area: { id, name, color, pct, projects, tasks,
@@ -26,6 +29,7 @@ import { IconArea, IconProject, IconTask } from "@/components/areas/AreaIcons";
  */
 export function areaSummaries(plan, data, allAreas = null) {
   const planned = new Map((data.businesses || []).filter((g) => g.kind === "area").map((g) => [g.id, g]));
+  const studioOrgOf = new Map((allAreas || []).map((a) => [String(a._id), a.studioOrg || null]));
   const list = allAreas
     ? allAreas.map((a) => planned.get(String(a._id)) || { id: String(a._id), name: a.name, color: a.headerColor || null, dates: null })
     : [...planned.values()];
@@ -49,6 +53,7 @@ export function areaSummaries(plan, data, allAreas = null) {
         said,
         late: Boolean(likely && said && likely > said),
         idle: !projects.length && !rows.length,
+        studioOrg: studioOrgOf.get(g.id) || null,
       };
     });
 }
@@ -149,15 +154,26 @@ function Pickable({ area, on, onPick, className, children }) {
 const ROW = "grid sm:grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-2 p-0.5";
 
 function Cards({ areas, selected, onPick }) {
+  const studio = useStudioOrgs();
   return (
     <div className={`${ROW} grid-cols-2`} data-testid="plan-areas-row">
       {areas.map((a) => {
         const c = getProjectColorMeta(a.color);
+        // Studio process steps waiting for you, in the area's linked org.
+        const waits = waitingForYouIn(a, studio);
         return (
           <Pickable key={a.id} area={a} on={selected === a.id} onPick={onPick} className={`rounded-xl border bg-surface overflow-hidden ${c.borderClass}`}>
             <div className={`flex items-center gap-2 pl-3 pr-1.5 py-1.5 min-w-0 ${c.headerClass}`}>
               <IconArea className={`w-4 h-4 shrink-0 ${c.textClass}`} />
               <span className="flex-1 min-w-0 truncate text-sm font-semibold text-fg">{a.name}</span>
+              {waits ? (
+                <span className="inline-flex items-center gap-1 shrink-0 rounded-full bg-warning-soft px-1.5 py-px text-[10.5px] font-semibold text-warning tabular-nums">
+                  <IconProcess className="w-3 h-3" />
+                  {waits}
+                  <span className="sr-only"> Studio step{waits === 1 ? "" : "s"} waiting for you</span>
+                  <span aria-hidden="true" className="hidden md:inline">{waits === 1 ? "waits" : "wait"}</span>
+                </span>
+              ) : null}
               {a.pct != null ? <span className="text-xs font-semibold tabular-nums text-fg">{a.pct}%</span> : null}
               <OpenArea area={a} />
             </div>
